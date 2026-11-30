@@ -226,7 +226,7 @@ const CustomDatePicker = ({ value, onChange, min, max, label, align = 'right', c
             top: `${coords.top}px`,
             left: `${coords.left}px`,
           }}
-          className="bg-white/40 dark:bg-slate-950/25 backdrop-blur-md border border-slate-200/90 dark:border-white/15 rounded-2xl p-4 shadow-2xl dark:shadow-black/80 w-64 z-[99999] animate-in fade-in zoom-in-95 duration-150"
+          className="bg-white/40 dark:bg-slate-900/25 backdrop-blur-md border border-slate-200/90 dark:border-white/15 rounded-2xl p-4 shadow-2xl dark:shadow-black/80 w-64 z-[99999] animate-in fade-in zoom-in-95 duration-150"
         >
           {/* Header */}
           <div className="flex items-center justify-between mb-3">

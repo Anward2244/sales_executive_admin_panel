@@ -945,7 +945,7 @@ const FirmAdminOnboarding = () => {
             {searchTerm && (
               <button
                 onClick={() => setSearchTerm('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5"
               >
                 <FiX size={14} />
               </button>
@@ -1103,7 +1103,7 @@ const FirmAdminOnboarding = () => {
                     </div>
 
                     {/* Performance Metrics Badges */}
-                    <div className="grid grid-cols-4 gap-1.5 p-2.5 rounded-xl bg-slate-50 dark:bg-white/2 border border-slate-200/60 dark:border-white/5 text-center">
+                    <div className="grid grid-cols-4 gap-1.5 p-2.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/60 dark:border-white/5 text-center">
                       <div>
                         <span className="block text-[9px] uppercase font-bold text-slate-400">Total</span>
                         <span className="text-sm font-black font-mono text-slate-900 dark:text-white">
@@ -1206,7 +1206,7 @@ const FirmAdminOnboarding = () => {
               }}
             />
 
-            <div className="relative w-full max-w-4xl bg-white/40 dark:bg-slate-900/50 shadow-2xl z-10 flex flex-col h-full border-l border-slate-200/80 dark:border-white/10 animate-in slide-in-from-right duration-250">
+            <div className="relative w-full max-w-4xl bg-white/40 dark:bg-slate-900/95 dark:backdrop-blur-xl shadow-2xl z-10 flex flex-col h-full border-l border-slate-200/80 dark:border-white/10 animate-in slide-in-from-right duration-250">
               {/* Sticky Drawer Header */}
               <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200/80 dark:border-white/10 bg-gradient-to-r from-blue-600/70 via-indigo-600/60 to-purple-600/60 dark:from-blue-600/80 dark:via-indigo-600/70 dark:to-purple-600/70 backdrop-blur-md shrink-0">
                 <div className="flex items-center justify-between gap-3">
@@ -1277,7 +1277,7 @@ const FirmAdminOnboarding = () => {
 
               {/* Sub-Header Stats Banner */}
               {creatorFirmsMeta?.summary && (
-                <div className="px-5 py-3 bg-blue-50/50 dark:bg-white/2 border-b border-slate-200/80 dark:border-white/5 flex items-center justify-between flex-wrap gap-3">
+                <div className="px-5 py-3 bg-blue-50/50 dark:bg-white/5 border-b border-slate-200/80 dark:border-white/5 flex items-center justify-between flex-wrap gap-3">
                   <div className="flex items-center gap-4 text-xs font-bold">
                     <span className="text-slate-600 dark:text-slate-300">
                       Total Firms: <strong className="text-slate-900 dark:text-white font-mono">{creatorFirmsMeta.summary.total}</strong>
@@ -1323,7 +1323,7 @@ const FirmAdminOnboarding = () => {
                   {creatorFirmsSearch && (
                     <button
                       onClick={() => setCreatorFirmsSearch('')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                     >
                       <FiX size={12} />
                     </button>
@@ -1337,7 +1337,7 @@ const FirmAdminOnboarding = () => {
                       onClick={() => setCreatorFirmsStatusFilter(st)}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${creatorFirmsStatusFilter === st
                         ? 'bg-blue-600 text-white shadow-xs'
-                        : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
+                        : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10 dark:hover:text-white'
                         }`}
                     >
                       {st}
@@ -1502,7 +1502,7 @@ const FirmAdminOnboarding = () => {
               onClick={() => setSelectedFirm(null)}
             />
 
-            <div className="relative w-full max-w-2xl bg-white/40 dark:bg-slate-900/50 shadow-2xl z-10 flex flex-col h-full border-l border-slate-200/80 dark:border-white/10 animate-in slide-in-from-right duration-200">
+            <div className="relative w-full max-w-2xl bg-white/40 dark:bg-slate-900/95 dark:backdrop-blur-xl shadow-2xl z-10 flex flex-col h-full border-l border-slate-200/80 dark:border-white/10 animate-in slide-in-from-right duration-200">
               {/* Sticky Drawer Header */}
               <div className="px-4 sm:px-5 py-3 border-b border-slate-200/80 dark:border-white/10 bg-gradient-to-r from-blue-600/70 via-indigo-600/60 to-purple-600/60 dark:from-blue-600/80 dark:via-indigo-600/70 dark:to-purple-600/70 backdrop-blur-md shrink-0">
                 <div className="flex items-center justify-between gap-2.5">
@@ -1553,7 +1553,7 @@ const FirmAdminOnboarding = () => {
               {/* Scrollable details */}
               <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs custom-scrollbar">
                 {/* Company Info */}
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/2 border border-slate-200/60 dark:border-white/5 space-y-2">
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/60 dark:border-white/5 space-y-2">
                   <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
                     Associated Company
                   </span>
@@ -1562,14 +1562,14 @@ const FirmAdminOnboarding = () => {
                       <img
                         src={selectedFirm.companyId.logo}
                         alt={selectedFirm.companyId.name}
-                        className="w-10 h-10 object-contain rounded-lg p-1 bg-white"
+                        className="w-10 h-10 object-contain rounded-lg p-1 bg-white dark:bg-slate-800 dark:border dark:border-white/10"
                       />
                     )}
                     <div>
                       <h5 className="font-bold text-slate-900 dark:text-white">
                         {selectedFirm.companyId?.name || 'Trading Company'}
                       </h5>
-                      <p className="text-[11px] font-mono text-slate-500">
+                      <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                         Code: {selectedFirm.companyId?.code || 'N/A'}
                       </p>
                     </div>
@@ -1577,7 +1577,7 @@ const FirmAdminOnboarding = () => {
                 </div>
 
                 {/* Commercial Terms */}
-                <div className="p-3.5 rounded-xl bg-blue-50/50 dark:bg-blue-500/5 border border-blue-500/20 grid grid-cols-3 gap-3">
+                <div className="p-3.5 rounded-xl bg-blue-50/50 dark:bg-blue-500/10 border border-blue-500/20 grid grid-cols-3 gap-3">
                   <div>
                     <span className="text-[10px] uppercase font-bold text-slate-400">Credit Limit</span>
                     <p className="text-base font-black text-slate-900 dark:text-white font-mono mt-0.5">
@@ -1603,7 +1603,7 @@ const FirmAdminOnboarding = () => {
                   <h4 className="text-[11px] uppercase font-bold text-slate-400 tracking-wider">
                     Contact & Location
                   </h4>
-                  <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-white/2 border border-slate-200/60 dark:border-white/5">
+                  <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/60 dark:border-white/5">
                     <div>
                       <span className="text-[10px] text-slate-400">Contact Person</span>
                       <p className="font-bold text-slate-800 dark:text-slate-200">{selectedFirm.contactPerson || 'N/A'}</p>
@@ -1644,7 +1644,7 @@ const FirmAdminOnboarding = () => {
                   <h4 className="text-[11px] uppercase font-bold text-slate-400 tracking-wider">
                     Tax, KYC & Banking
                   </h4>
-                  <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-white/2 border border-slate-200/60 dark:border-white/5">
+                  <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/60 dark:border-white/5">
                     <div>
                       <span className="text-[10px] text-slate-400">GSTIN</span>
                       <p className="font-mono font-bold text-slate-800 dark:text-slate-200">{selectedFirm.gstin || 'Not Provided'}</p>
@@ -1704,14 +1704,14 @@ const FirmAdminOnboarding = () => {
                 </div>
 
                 {/* Creator & Submitter Info */}
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/2 border border-slate-200/60 dark:border-white/5 space-y-1">
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/60 dark:border-white/5 space-y-1">
                   <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
                     Attributed Sales Executive
                   </span>
                   <p className="font-bold text-slate-800 dark:text-slate-200">
                     {selectedFirm.submittedBy?.fullName || selectedFirm.creatorName || selectedFirm.creator?.fullName || 'Sales Executive'}
                   </p>
-                  <p className="text-[11px] text-slate-500 font-mono">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
                     {selectedFirm.submittedBy?.email || selectedFirm.creator?.email || ''}
                   </p>
                 </div>
@@ -1790,9 +1790,9 @@ const FirmAdminOnboarding = () => {
                         }}
                         className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 font-medium"
                       >
-                        <option value="">Select Company...</option>
+                        <option value="" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">Select Company...</option>
                         {availableCompanies.map((c) => (
-                          <option key={c._id} value={c._id}>
+                          <option key={c._id} value={c._id} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">
                             {c.name} ({c.code || 'CODE'})
                           </option>
                         ))}
@@ -1812,11 +1812,11 @@ const FirmAdminOnboarding = () => {
                         onChange={(e) => setOnboardFormData((prev) => ({ ...prev, salesExecutiveId: e.target.value }))}
                         className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 font-medium"
                       >
-                        <option value="">None / Admin Initiated</option>
+                        <option value="" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">None / Admin Initiated</option>
                         {creators.map((c) => {
                           const cId = c.salesExecutiveId || c._id || c.id;
                           return (
-                            <option key={cId} value={cId}>
+                            <option key={cId} value={cId} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">
                               {c.fullName || `${c.firstName || ''} ${c.lastName || ''}`} ({c.phone || c.email})
                             </option>
                           );
@@ -1824,7 +1824,7 @@ const FirmAdminOnboarding = () => {
                         {salesExecutivesList
                           .filter((u) => !creators.some((c) => (c.salesExecutiveId || c._id) === u._id))
                           .map((u) => (
-                            <option key={u._id} value={u._id}>
+                            <option key={u._id} value={u._id} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">
                               {u.firstName} {u.lastName} ({u.email})
                             </option>
                           ))}
@@ -1843,8 +1843,8 @@ const FirmAdminOnboarding = () => {
                         onChange={(e) => setOnboardFormData((prev) => ({ ...prev, approvalStatus: e.target.value }))}
                         className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 font-medium font-mono"
                       >
-                        <option value="APPROVED">APPROVED (Immediate Active Status)</option>
-                        <option value="PENDING">PENDING (Awaiting Review)</option>
+                        <option value="APPROVED" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">APPROVED (Immediate Active Status)</option>
+                        <option value="PENDING" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">PENDING (Awaiting Review)</option>
                       </select>
                     </div>
 
@@ -1932,7 +1932,7 @@ const FirmAdminOnboarding = () => {
                         className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 font-medium"
                       >
                         {BUSINESS_TYPES.map((bt) => (
-                          <option key={bt} value={bt}>
+                          <option key={bt} value={bt} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">
                             {bt}
                           </option>
                         ))}
@@ -2452,7 +2452,7 @@ const FirmAdminOnboarding = () => {
 
                     {/* Declaration Agreed */}
                     <div className="sm:col-span-2 pt-1">
-                      <div className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-white/2 border border-slate-200/60 dark:border-white/5">
+                      <div className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/60 dark:border-white/5">
                         <input
                           type="checkbox"
                           id="declarationAgreed"

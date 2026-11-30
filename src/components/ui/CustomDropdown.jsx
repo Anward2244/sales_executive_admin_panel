@@ -9,6 +9,7 @@ const CustomDropdown = ({
   statusColor,
   defaultLabel,
   placeholder,
+  triggerLabel,
   disabled = false,
   className,
   containerClassName,
@@ -160,9 +161,11 @@ const CustomDropdown = ({
 
   const fallbackPlaceholder = defaultLabel || placeholder;
   const isValueEmpty = value === '' || value === null || value === undefined;
-  const displayLabel = selectedOption 
-    ? (isValueEmpty && fallbackPlaceholder ? fallbackPlaceholder : selectedOption.label)
-    : (fallbackPlaceholder || (isValueEmpty ? 'Select...' : String(value)));
+  const displayLabel = triggerLabel !== undefined && triggerLabel !== null
+    ? triggerLabel
+    : (selectedOption 
+        ? (isValueEmpty && fallbackPlaceholder ? fallbackPlaceholder : selectedOption.label)
+        : (fallbackPlaceholder || (isValueEmpty ? 'Select...' : String(value))));
 
   const handleSelect = (val) => {
     onChange?.(val);
@@ -197,7 +200,7 @@ const CustomDropdown = ({
             minWidth: `${coords.minWidth}px`,
             maxHeight: `${coords.maxHeight}px`
           }}
-          className={`w-max max-w-[340px] bg-white/20 dark:bg-slate-950/20 backdrop-blur-md border border-slate-200 dark:border-white/20 rounded-2xl shadow-xl dark:shadow-2xl shadow-slate-900/10 dark:shadow-black/80 flex flex-col overflow-hidden z-[99999] ${
+          className={`w-max max-w-[340px] bg-white/20 dark:bg-slate-900/95 backdrop-blur-md dark:backdrop-blur-xl border border-slate-200 dark:border-white/20 rounded-2xl shadow-xl dark:shadow-2xl shadow-slate-900/10 dark:shadow-black/80 flex flex-col overflow-hidden z-[99999] ${
             coords.openUp ? 'animate-dropdown-up' : 'animate-dropdown'
           } ${menuClassName || ''}`}
         >

@@ -21,7 +21,7 @@ import { createPortal } from 'react-dom';
 import { formatPhone, formatEntityCode } from '@/utils/formatters';
 import { TableSkeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/context/ToastContext';
-import { getPollingInterval, isPollingEnabled } from '@/utils/browserNotifications';
+import { getPollingInterval, isPollingEnabled, saveNotificationSettings } from '@/utils/browserNotifications';
 
 const USER_COLUMNS = [
   { id: 'sno', label: 'S.No.' },
@@ -120,12 +120,19 @@ const UsersList = () => {
   const [paginationMeta, setPaginationMeta] = useState(null);
 
   // Live Polling State
-  const [isPollingActive, setIsPollingActive] = useState(true);
+  const [isPollingActive, setIsPollingActive] = useState(() => isPollingEnabled('users'));
   const [lastPolledAt, setLastPolledAt] = useState(null);
+  const [isPollingFetching, setIsPollingFetching] = useState(false);
   const [pollingConfigVersion, setPollingConfigVersion] = useState(0);
 
   useEffect(() => {
-    const handleSettingsChange = () => setPollingConfigVersion((v) => v + 1);
+    const handleSettingsChange = (e) => {
+      setPollingConfigVersion((v) => v + 1);
+      const settings = e?.detail;
+      if (settings?.categories && typeof settings.categories.users === 'boolean') {
+        setIsPollingActive(settings.categories.users);
+      }
+    };
     window.addEventListener('WhatnotSales:notification-settings-changed', handleSettingsChange);
     window.addEventListener('Auric:notification-settings-changed', handleSettingsChange);
     return () => {
@@ -136,6 +143,14 @@ const UsersList = () => {
 
   const userPollingIntervalMs = getPollingInterval('users', 15);
   const userPollingIntervalSec = Math.round(userPollingIntervalMs / 1000);
+
+  const handleTogglePolling = useCallback(() => {
+    const nextState = !(isPollingActive && isPollingEnabled('users'));
+    setIsPollingActive(nextState);
+    saveNotificationSettings({
+      categories: { users: nextState }
+    });
+  }, [isPollingActive]);
 
   const { setUsersUnreadCount } = useOutletContext() || {};
 
@@ -227,14 +242,18 @@ const UsersList = () => {
 
   // Fetch users from GET /users
   const fetchUsers = useCallback(async (isPoll = false) => {
-    if (!isPoll) setLoading(true);
+    if (!isPoll) {
+      setLoading(true);
+    } else {
+      setIsPollingFetching(true);
+    }
     setError('');
     try {
       const response = await getUsersApi();
       let userList = [];
       let meta = null;
 
-      if (response.data) {
+      if (response && response.data) {
         if (Array.isArray(response.data.data)) {
           userList = response.data.data;
           meta = response.data.meta || null;
@@ -270,9 +289,18 @@ const UsersList = () => {
         setError(err.response?.data?.message || 'Failed to load users data.');
       }
     } finally {
-      if (!isPoll) setLoading(false);
+      if (!isPoll) {
+        setLoading(false);
+      } else {
+        setIsPollingFetching(false);
+      }
     }
   }, [setUsersUnreadCount]);
+
+  const fetchUsersRef = useRef(fetchUsers);
+  useEffect(() => {
+    fetchUsersRef.current = fetchUsers;
+  }, [fetchUsers]);
 
   // Initial Load
   useEffect(() => {
@@ -285,21 +313,32 @@ const UsersList = () => {
 
     const intervalId = setInterval(() => {
       if (document.hidden) return;
-      fetchUsers(true);
+      if (fetchUsersRef.current) {
+        fetchUsersRef.current(true);
+      }
     }, userPollingIntervalMs);
 
     const onFocus = () => {
-      if (isPollingEnabled('users')) {
-        fetchUsers(true);
+      if (isPollingEnabled('users') && fetchUsersRef.current) {
+        fetchUsersRef.current(true);
       }
     };
+
+    const onVisibilityChange = () => {
+      if (!document.hidden && isPollingEnabled('users') && fetchUsersRef.current) {
+        fetchUsersRef.current(true);
+      }
+    };
+
     window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       clearInterval(intervalId);
       window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [isPollingActive, fetchUsers, userPollingIntervalMs, pollingConfigVersion]);
+  }, [isPollingActive, userPollingIntervalMs, pollingConfigVersion]);
 
 
   // Tab Filtering
@@ -410,10 +449,10 @@ const UsersList = () => {
   const roleOptions = useMemo(() => {
     const roles = Array.from(new Set(users.map(u => u.role).filter(Boolean)));
     return [
-      { value: '', label: selectedRole ? `Role: ${formatRoleName(selectedRole)}` : 'All Roles' },
+      { value: '', label: 'All Roles' },
       ...roles.map(r => ({ value: r, label: formatRoleName(r) }))
     ];
-  }, [users, selectedRole]);
+  }, [users]);
 
   // Status counts for segmented filter
   const { activeCount, inactiveCount } = useMemo(() => {
@@ -450,7 +489,7 @@ const UsersList = () => {
     employeeCode: "",
     isActive: true
   };
-
+  
   const [formData, setFormData] = useState(initialFormstate);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
@@ -1050,7 +1089,7 @@ const UsersList = () => {
               {/* Live Polling Status Indicator */}
               <button
                 type="button"
-                onClick={() => setIsPollingActive((prev) => !prev)}
+                onClick={handleTogglePolling}
                 className={`px-3 py-2 text-xs font-semibold rounded-xl border transition-all flex items-center gap-2 cursor-pointer shadow-xs active:scale-95 shrink-0 ${
                   isPollingActive && isPollingEnabled('users')
                     ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20'
@@ -1068,12 +1107,20 @@ const UsersList = () => {
                   )}
                   <span
                     className={`relative inline-flex rounded-full h-2 w-2 ${
-                      isPollingActive && isPollingEnabled('users') ? 'bg-emerald-500' : 'bg-slate-400'
+                      isPollingActive && isPollingEnabled('users')
+                        ? isPollingFetching
+                          ? 'bg-emerald-400 ring-2 ring-emerald-300 animate-pulse'
+                          : 'bg-emerald-500'
+                        : 'bg-slate-400'
                     }`}
                   ></span>
                 </span>
                 <span className="text-[11px] font-mono font-bold">
-                  {isPollingActive && isPollingEnabled('users') ? `Live (${userPollingIntervalSec}s)` : 'Paused'}
+                  {isPollingActive && isPollingEnabled('users')
+                    ? isPollingFetching
+                      ? 'Updating...'
+                      : `Live (${userPollingIntervalSec}s)`
+                    : 'Paused'}
                 </span>
               </button>
               
@@ -1165,9 +1212,10 @@ const UsersList = () => {
             <div className="flex items-center gap-2 w-full sm:w-auto">
               <div className="flex-1 sm:flex-initial sm:min-w-[130px]">
                 <CustomDropdown
-                  value=""
+                  value={selectedRole}
                   onChange={(val) => handleFilterChange('role', val)}
                   options={roleOptions}
+                  triggerLabel={selectedRole ? `Role: ${formatRoleName(selectedRole)}` : 'All Roles'}
                   statusColor={`!px-3 !py-1.5 text-xs rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-black/20 font-bold ${
                     selectedRole ? 'text-blue-600 dark:text-blue-400' : 'text-slate-700 dark:text-slate-300'
                   }`}

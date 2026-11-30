@@ -99,7 +99,7 @@ export const TableToolbar = ({
 
             {/* Dropdown Popover */}
             {columnsDropdownOpen && (
-              <div className="absolute right-0 top-full mt-2 w-64 bg-white/40 dark:bg-slate-950/25 border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl p-3 z-50 backdrop-blur-md animate-in fade-in zoom-in-95 duration-150">
+              <div className="absolute right-0 top-full mt-2 w-64 bg-white/40 dark:bg-slate-900/25 border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl p-3 z-50 backdrop-blur-md animate-in fade-in zoom-in-95 duration-150">
                 <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-white/10">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
                     <FiEye className="text-blue-500" />

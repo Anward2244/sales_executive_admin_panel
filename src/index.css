@@ -39,6 +39,23 @@
   scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
 }
 
+.dark,
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+.dark select option,
+[data-theme="dark"] select option {
+  background-color: #0f172a;
+  color: #f8fafc;
+}
+
+.dark input[type="date"]::-webkit-calendar-picker-indicator,
+[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.9);
+  cursor: pointer;
+}
+
 .dark *,
 [data-theme="dark"] * {
   scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
