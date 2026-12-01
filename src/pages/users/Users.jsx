@@ -19,9 +19,9 @@ import { BulkActionBar, BatchProgressModal, BackButton, PageHeader, TableToolbar
 import { useDisplayPreferences, getDensityStyles } from '@/utils/displayPreferences';
 import { createPortal } from 'react-dom';
 import { formatPhone, formatEntityCode } from '@/utils/formatters';
+import { validateEmail, validatePhone, validateEntityCode } from '@/utils/validators';
 import { TableSkeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/context/ToastContext';
-import { getPollingInterval, isPollingEnabled, saveNotificationSettings } from '@/utils/browserNotifications';
 
 const USER_COLUMNS = [
   { id: 'sno', label: 'S.No.' },
@@ -117,40 +117,6 @@ const UsersList = () => {
   const userColumnVisibility = displayPrefs.columnVisibility?.users || {};
   const isColVisible = (colId) => userColumnVisibility[colId] !== false;
   const usersPerPage = displayPrefs.rowsPerPage || 10;
-  const [paginationMeta, setPaginationMeta] = useState(null);
-
-  // Live Polling State
-  const [isPollingActive, setIsPollingActive] = useState(() => isPollingEnabled('users'));
-  const [lastPolledAt, setLastPolledAt] = useState(null);
-  const [isPollingFetching, setIsPollingFetching] = useState(false);
-  const [pollingConfigVersion, setPollingConfigVersion] = useState(0);
-
-  useEffect(() => {
-    const handleSettingsChange = (e) => {
-      setPollingConfigVersion((v) => v + 1);
-      const settings = e?.detail;
-      if (settings?.categories && typeof settings.categories.users === 'boolean') {
-        setIsPollingActive(settings.categories.users);
-      }
-    };
-    window.addEventListener('WhatnotSales:notification-settings-changed', handleSettingsChange);
-    window.addEventListener('Auric:notification-settings-changed', handleSettingsChange);
-    return () => {
-      window.removeEventListener('WhatnotSales:notification-settings-changed', handleSettingsChange);
-      window.removeEventListener('Auric:notification-settings-changed', handleSettingsChange);
-    };
-  }, []);
-
-  const userPollingIntervalMs = getPollingInterval('users', 15);
-  const userPollingIntervalSec = Math.round(userPollingIntervalMs / 1000);
-
-  const handleTogglePolling = useCallback(() => {
-    const nextState = !(isPollingActive && isPollingEnabled('users'));
-    setIsPollingActive(nextState);
-    saveNotificationSettings({
-      categories: { users: nextState }
-    });
-  }, [isPollingActive]);
 
   const { setUsersUnreadCount } = useOutletContext() || {};
 
@@ -176,12 +142,20 @@ const UsersList = () => {
 
   const handleSortChange = (key) => {
     setSearchParams(prev => {
-      const currentKey = prev.get('sortKey') || '';
-      const currentOrder = prev.get('sortOrder') || 'asc';
+      const effectiveKey = prev.get('sortKey') || 'createdAt';
+      const effectiveOrder = prev.get('sortOrder') || 'desc';
 
-      if (currentKey === key) {
-        if (currentOrder === 'asc') {
-          prev.set('sortOrder', 'desc');
+      if (effectiveKey === key) {
+        if (effectiveOrder === 'asc') {
+          if (key === 'createdAt') {
+            prev.delete('sortKey');
+            prev.delete('sortOrder');
+          } else {
+            prev.set('sortOrder', 'desc');
+          }
+        } else if (key === 'createdAt') {
+          prev.set('sortKey', 'createdAt');
+          prev.set('sortOrder', 'asc');
         } else {
           prev.delete('sortKey');
           prev.delete('sortOrder');
@@ -241,36 +215,26 @@ const UsersList = () => {
   }, [searchInput, setSearchParams]);
 
   // Fetch users from GET /users
-  const fetchUsers = useCallback(async (isPoll = false) => {
-    if (!isPoll) {
-      setLoading(true);
-    } else {
-      setIsPollingFetching(true);
-    }
+  const fetchUsers = useCallback(async () => {
+    setLoading(true);
     setError('');
     try {
       const response = await getUsersApi();
       let userList = [];
-      let meta = null;
 
       if (response && response.data) {
         if (Array.isArray(response.data.data)) {
           userList = response.data.data;
-          meta = response.data.meta || null;
         } else if (Array.isArray(response.data)) {
           userList = response.data;
         } else if (Array.isArray(response.data.users)) {
           userList = response.data.users;
         } else if (response.data.data && Array.isArray(response.data.data.users)) {
           userList = response.data.data.users;
-          meta = response.data.data.meta || response.data.meta || null;
         }
       }
 
       setUsers(userList);
-      if (meta) {
-        setPaginationMeta(meta);
-      }
 
       // Keep drawer user data in sync if open
       setDrawerUser((prev) => {
@@ -282,63 +246,19 @@ const UsersList = () => {
       if (setUsersUnreadCount) {
         setUsersUnreadCount(0);
       }
-      setLastPolledAt(new Date());
+      window.dispatchEvent(new CustomEvent('users-updated', { detail: { users: userList } }));
     } catch (err) {
       console.error('Fetch users error:', err);
-      if (!isPoll) {
-        setError(err.response?.data?.message || 'Failed to load users data.');
-      }
+      setError(err.response?.data?.message || 'Failed to load users data.');
     } finally {
-      if (!isPoll) {
-        setLoading(false);
-      } else {
-        setIsPollingFetching(false);
-      }
+      setLoading(false);
     }
   }, [setUsersUnreadCount]);
 
-  const fetchUsersRef = useRef(fetchUsers);
-  useEffect(() => {
-    fetchUsersRef.current = fetchUsers;
-  }, [fetchUsers]);
-
   // Initial Load
   useEffect(() => {
-    fetchUsers(false);
+    fetchUsers();
   }, [fetchUsers]);
-
-  // Background polling for real-time users list
-  useEffect(() => {
-    if (!isPollingActive || !isPollingEnabled('users')) return;
-
-    const intervalId = setInterval(() => {
-      if (document.hidden) return;
-      if (fetchUsersRef.current) {
-        fetchUsersRef.current(true);
-      }
-    }, userPollingIntervalMs);
-
-    const onFocus = () => {
-      if (isPollingEnabled('users') && fetchUsersRef.current) {
-        fetchUsersRef.current(true);
-      }
-    };
-
-    const onVisibilityChange = () => {
-      if (!document.hidden && isPollingEnabled('users') && fetchUsersRef.current) {
-        fetchUsersRef.current(true);
-      }
-    };
-
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-
-    return () => {
-      clearInterval(intervalId);
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
-  }, [isPollingActive, userPollingIntervalMs, pollingConfigVersion]);
 
 
   // Tab Filtering
@@ -581,25 +501,32 @@ const UsersList = () => {
   };
 
   // Sync with URL parameter (/users/:id)
+  const lastOpenedUrlIdRef = useRef(null);
   useEffect(() => {
-    if (urlUserId) {
-      const match = users.find((u) => u._id === urlUserId);
-      if (match) {
-        handleOpenUserDrawer(match);
-      } else {
-        getUserByIdApi(urlUserId)
-          .then((res) => {
-            const data = res.data?.data || res.data;
-            if (data && data._id) {
-              handleOpenUserDrawer(data);
-            }
-          })
-          .catch((err) => {
-            console.error('Failed to load user from URL param:', err);
-          });
-      }
+    if (!urlUserId) {
+      lastOpenedUrlIdRef.current = null;
+      return;
     }
-  }, [urlUserId, users]);
+    if (lastOpenedUrlIdRef.current === urlUserId) return;
+
+    const match = users.find((u) => u._id === urlUserId);
+    if (match) {
+      lastOpenedUrlIdRef.current = urlUserId;
+      handleOpenUserDrawer(match);
+    } else if (!loading) {
+      lastOpenedUrlIdRef.current = urlUserId;
+      getUserByIdApi(urlUserId)
+        .then((res) => {
+          const data = res.data?.data || res.data;
+          if (data && data._id) {
+            handleOpenUserDrawer(data);
+          }
+        })
+        .catch((err) => {
+          console.error('Failed to load user from URL param:', err);
+        });
+    }
+  }, [urlUserId, users, loading]);
 
   // Stepper navigation among sortedUsers
   const selectedUserIndex = useMemo(() => {
@@ -801,7 +728,7 @@ const UsersList = () => {
       setIsCreateModalOpen(false);
 
       // 5. Re-fetch table so the new user appears immediately
-      fetchUsers(false);
+      fetchUsers();
     } catch (err) {
       console.error('Create user error:', err);
       setFormError(err.response?.data?.message || 'Failed to create user. Please try again.');
@@ -975,7 +902,7 @@ const UsersList = () => {
     }
 
     setBatchProgress((p) => ({ ...p, isFinished: true }));
-    await fetchUsers(false);
+    await fetchUsers();
     setSelectedUserIds(new Set());
     if (failureCount === 0) {
       toast.success(`Batch operation completed. ${successCount} succeeded.`);
@@ -1045,7 +972,11 @@ const UsersList = () => {
       Phone: u.phone || u.mobile || '-',
       Role: formatRoleName(u.role),
       Status: u.isActive !== false ? 'ACTIVE' : 'INACTIVE',
-      'Assigned Companies': Array.isArray(u.assignedCompanies) ? u.assignedCompanies.map((c) => c.name || c).join(', ') : '-',
+      'Assigned Companies': Array.isArray(u.assignedCompanies)
+        ? u.assignedCompanies.map((c) => c?.name || c).join(', ')
+        : Array.isArray(u.assignedCompanyIds) && u.assignedCompanyIds.length > 0
+          ? u.assignedCompanyIds.map((c) => (typeof c === 'object' && c !== null ? (c.name || c._id) : c)).join(', ')
+          : '-',
       'Joined Date': formatDateDDMMYYYY(u.createdAt)
     }));
 
@@ -1086,46 +1017,8 @@ const UsersList = () => {
                 )}
               </div>
 
-              {/* Live Polling Status Indicator */}
               <button
-                type="button"
-                onClick={handleTogglePolling}
-                className={`px-3 py-2 text-xs font-semibold rounded-xl border transition-all flex items-center gap-2 cursor-pointer shadow-xs active:scale-95 shrink-0 ${
-                  isPollingActive && isPollingEnabled('users')
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20'
-                    : 'border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 text-slate-500 hover:bg-slate-200 dark:hover:bg-white/10'
-                }`}
-                title={
-                  isPollingActive && isPollingEnabled('users')
-                    ? `Live polling active (every ${userPollingIntervalSec}s). Click to pause.${lastPolledAt ? ` Last checked at ${lastPolledAt.toLocaleTimeString()}` : ''}`
-                    : 'Polling paused. Click to resume auto-polling.'
-                }
-              >
-                <span className="relative flex h-2 w-2">
-                  {isPollingActive && isPollingEnabled('users') && (
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  )}
-                  <span
-                    className={`relative inline-flex rounded-full h-2 w-2 ${
-                      isPollingActive && isPollingEnabled('users')
-                        ? isPollingFetching
-                          ? 'bg-emerald-400 ring-2 ring-emerald-300 animate-pulse'
-                          : 'bg-emerald-500'
-                        : 'bg-slate-400'
-                    }`}
-                  ></span>
-                </span>
-                <span className="text-[11px] font-mono font-bold">
-                  {isPollingActive && isPollingEnabled('users')
-                    ? isPollingFetching
-                      ? 'Updating...'
-                      : `Live (${userPollingIntervalSec}s)`
-                    : 'Paused'}
-                </span>
-              </button>
-              
-              <button
-                onClick={() => fetchUsers(false)}
+                onClick={() => fetchUsers()}
                 disabled={loading}
                 className="p-2.5 bg-white dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 rounded-xl border border-slate-200/80 dark:border-white/10 transition-all cursor-pointer shadow-xs shrink-0"
                 title="Refresh Users"
@@ -1231,7 +1124,7 @@ const UsersList = () => {
                 }}
                 className={`hidden lg:flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs shadow-md font-bold transition-all border cursor-pointer shrink-0 ${
                   isBulkMode
-                    ? 'bg-amber-500 border-amber-500/40 text-white dark:text-amber-400'
+                    ? 'bg-amber-500 border-amber-500/40 text-white'
                     : 'bg-white dark:bg-white/5 border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:border-blue-500/40'
                 }`}
               >
@@ -1330,8 +1223,8 @@ const UsersList = () => {
               <span className="font-medium text-sm">{error}</span>
             </div>
             <button
-              onClick={() => fetchUsers(false)}
-              className="px-3 py-1.5 bg-rose-600 text-white text-xs font-bold rounded-lg hover:bg-rose-700 transition-colors"
+              onClick={() => fetchUsers()}
+              className="px-3 py-1.5 bg-rose-600 text-white text-xs font-bold rounded-lg hover:bg-rose-700 transition-colors cursor-pointer"
             >
               Retry
             </button>
@@ -1665,7 +1558,7 @@ const UsersList = () => {
                                 <button
                                   type="button"
                                   onClick={() => handleOpenUserDrawer(user)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white dark:text-blue-400 bg-blue-500/75 dark:bg-blue-500/10 hover:bg-blue-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98]"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white dark:text-blue-400 bg-blue-500/75 dark:bg-blue-500/10 hover:bg-blue-600 dark:hover:bg-blue-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98]"
                                   title="View Details"
                                 >
                                   <FiEye size={13} />
@@ -2041,8 +1934,9 @@ const UsersList = () => {
                       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                         <button
                           type="button"
+                          disabled={actionLoadingId === drawerUser._id}
                           onClick={handleToggleDrawerUserStatus}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer disabled:opacity-50 ${
                             drawerUser.isActive !== false
                               ? 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 border-rose-400/30'
                               : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-100 border-emerald-400/30'

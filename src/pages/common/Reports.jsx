@@ -896,11 +896,12 @@ const Reports = () => {
   }, [selectedOrder, isDrawerClosing, hasPrevOrder, hasNextOrder, selectedOrderIndex, handleCloseDrawer]);
 
   // Export Dispatcher (CSV or XLSX)
-  const exportDataset = (filename, rows, sheetName = 'Sheet1') => {
+  const exportDataset = (filename, rows, sheetName = 'Sheet1', formatOverride = null) => {
     if (!rows || !rows.length) return;
     const dateStr = new Date().toISOString().slice(0, 10);
+    const targetFormat = typeof formatOverride === 'string' ? formatOverride : exportFormat;
 
-    if (exportFormat === 'xlsx') {
+    if (targetFormat === 'xlsx') {
       const ws = XLSX.utils.aoa_to_sheet(rows);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, sheetName);
@@ -995,7 +996,7 @@ const Reports = () => {
     exportDataset('orders_report', rows, 'Orders');
   };
 
-  const handleExportProducts = () => {
+  const handleExportProducts = (formatOverride = null) => {
     if (!productPerformance.length) return;
     const headers = ['S.No', 'Product Name', 'SKU', 'Orders Count', 'Units Sold', 'Avg Unit Price (INR)', 'Total Revenue (INR)', 'Volume Share (%)', 'Revenue Share (%)'];
     const rows = [headers];
@@ -1016,7 +1017,7 @@ const Reports = () => {
         `${share}%`
       ]);
     });
-    exportDataset('product_performance_report', rows, 'Products');
+    exportDataset('product_performance_report', rows, 'Products', formatOverride);
   };
 
   const handleExportSummary = () => {
@@ -1544,7 +1545,7 @@ const Reports = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      handleExportProductsCSV();
+                      handleExportProducts('csv');
                       setProductMenuOpen(false);
                     }}
                     disabled={productPerformance.length === 0}

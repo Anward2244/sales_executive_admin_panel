@@ -23,7 +23,8 @@ import {
   getNotificationsApi,
   markNotificationAsReadApi,
   markAllNotificationsAsReadApi,
-  getFirmOnboardingRequestsApi
+  getFirmOnboardingRequestsApi,
+  getUsersApi
 } from '@/api/axios';
 import { isRouteAllowed } from '@/utils/rbac';
 import {
@@ -36,7 +37,8 @@ import {
   saveNotificationSettings,
   isBrowserAlertsEnabled,
   isToastAlertsEnabled,
-  getPollingInterval
+  getPollingInterval,
+  isPollingEnabled
 } from '@/utils/browserNotifications';
 import { useDisplayPreferences } from '@/utils/displayPreferences';
 
@@ -653,9 +655,126 @@ const Layout = () => {
     };
   }, [user, userPermissions]);
 
+  // Poll users list in background to show red notifying dot in sidebar menu when new users arrive
+  useEffect(() => {
+    let isMounted = true;
+    let isFetching = false;
+    let timerId = null;
+    let pollDelay = getPollingInterval('users', 15);
+
+    const accessibleMenus = getAccessibleMenus(userPermissions, user?.role);
+    const canViewUsers = isRouteAllowed('/users', accessibleMenus, user?.role);
+
+    if (!user || !canViewUsers || !isPollingEnabled('users')) {
+      prevUsersRef.current = null;
+      return;
+    }
+
+    const extractUsersList = (response) => {
+      const resData = response?.data;
+      if (!resData) return [];
+      if (Array.isArray(resData.data)) return resData.data;
+      if (Array.isArray(resData)) return resData;
+      if (Array.isArray(resData.users)) return resData.users;
+      if (resData.data && Array.isArray(resData.data.users)) return resData.data.users;
+      return [];
+    };
+
+    const fetchUsersForSidebarBadge = async () => {
+      if (!isMounted || isFetching) return;
+
+      if (document.hidden) {
+        if (timerId) clearTimeout(timerId);
+        timerId = setTimeout(fetchUsersForSidebarBadge, pollDelay);
+        return;
+      }
+
+      isFetching = true;
+      try {
+        const response = await getUsersApi();
+        if (!isMounted) return;
+
+        const list = extractUsersList(response);
+        const currentIds = new Set(
+          list.map((u) => String(u._id || u.id || u.userId || '')).filter(Boolean)
+        );
+
+        if (prevUsersRef.current !== null) {
+          const newUsers = list.filter((u) => {
+            const id = String(u._id || u.id || u.userId || '');
+            return id && !prevUsersRef.current.has(id);
+          });
+
+          if (newUsers.length > 0) {
+            setUsersUnreadCount((prev) => prev + newUsers.length);
+            const firstUser = newUsers[0];
+            const firstName =
+              [firstUser?.firstName, firstUser?.lastName].filter(Boolean).join(' ') ||
+              firstUser?.name ||
+              firstUser?.email ||
+              'New user';
+            addToast(
+              newUsers.length === 1 ? 'New User Registered' : `${newUsers.length} New Users Registered`,
+              newUsers.length === 1
+                ? `${firstName} was added to the system.`
+                : `${newUsers.length} new user accounts have been added.`,
+              '/users',
+              FiUserPlus,
+              `users-new-${Date.now()}`,
+              'users'
+            );
+          }
+        }
+
+        prevUsersRef.current = currentIds;
+        pollDelay = getPollingInterval('users', 15);
+      } catch (err) {
+        pollDelay = Math.min(pollDelay * 2, 120000);
+        if (import.meta.env.DEV && err?.response?.status !== 502) {
+          console.debug('Users sidebar poll deferred:', err?.message || err);
+        }
+      } finally {
+        isFetching = false;
+        if (isMounted) {
+          if (timerId) clearTimeout(timerId);
+          timerId = setTimeout(fetchUsersForSidebarBadge, pollDelay);
+        }
+      }
+    };
+
+    fetchUsersForSidebarBadge();
+
+    const handleUsersUpdated = (e) => {
+      const updatedList = e?.detail?.users;
+      if (Array.isArray(updatedList)) {
+        prevUsersRef.current = new Set(
+          updatedList.map((u) => String(u._id || u.id || u.userId || '')).filter(Boolean)
+        );
+      }
+      setUsersUnreadCount(0);
+    };
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden && isPollingEnabled('users')) {
+        if (timerId) clearTimeout(timerId);
+        fetchUsersForSidebarBadge();
+      }
+    };
+
+    window.addEventListener('users-updated', handleUsersUpdated);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      isMounted = false;
+      if (timerId) clearTimeout(timerId);
+      window.removeEventListener('users-updated', handleUsersUpdated);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [user, userPermissions, pollingConfigVersion]);
+
   // Clear counts when visiting the page
   useEffect(() => {
-    if (location.pathname === '/users' || location.pathname === '/users/list') {
+    if (location.pathname === '/users' || location.pathname.startsWith('/users/')) {
       setUsersUnreadCount(0);
     }
   }, [location.pathname]);
@@ -1324,6 +1443,9 @@ const Layout = () => {
                 onClick={() => {
                   setOpenMenus({});
                   setIsMobileMenuOpen(false);
+                  if (menu.path === '/users') {
+                    setUsersUnreadCount(0);
+                  }
                 }}
                 title={!isExpanded ? menu.name : undefined}
                 className={`

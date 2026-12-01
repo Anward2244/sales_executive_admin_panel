@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import {
   FiCheck, FiLoader, FiAlertCircle, FiSearch, FiServer,
   FiRefreshCcw, FiX, FiClock, FiPhone, FiEye, FiBriefcase,
@@ -13,15 +13,14 @@ import {
   FiUserPlus
 } from 'react-icons/fi';
 import * as XLSX from 'xlsx';
-import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '@/utils/dateUtils';
+import { formatDateDDMMYYYY } from '@/utils/dateUtils';
 import CopyButton from '@/components/ui/CopyButton';
 import CustomDropdown from '@/components/ui/CustomDropdown';
 import GmailLink from '@/components/ui/GmailLink';
-import { useDisplayPreferences } from '@/utils/displayPreferences';
 import { TableRowSkeleton } from '@/components/ui/Skeleton';
 import PageHeader from '@/components/ui/PageHeader';
 import { StatusBadge, SegmentedTabs, EmptyState, OptimizedImage } from '@/components/ui';
-import { getPollingInterval, isPollingEnabled } from '@/utils/browserNotifications';
+import { getPollingInterval, isPollingEnabled, saveNotificationSettings } from '@/utils/browserNotifications';
 import {
   adminOnboardFirmApi,
   getFirmOnboardingStatsApi,
@@ -85,9 +84,8 @@ const BUSINESS_TYPES = [
 ];
 
 const FirmAdminOnboarding = () => {
-  const navigate = useNavigate();
   const { salesExecutiveId: paramSalesExecutiveId } = useParams();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
 
   // Core Data States
   const [stats, setStats] = useState({
@@ -112,12 +110,19 @@ const FirmAdminOnboarding = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [successToast, setSuccessToast] = useState('');
-  const [isPollingActive, setIsPollingActive] = useState(true);
+  const [isPollingActive, setIsPollingActive] = useState(() => isPollingEnabled('firmAdminOnboarding'));
+  const [isPollingFetching, setIsPollingFetching] = useState(false);
   const [lastPolledAt, setLastPolledAt] = useState(null);
   const [pollingConfigVersion, setPollingConfigVersion] = useState(0);
 
   useEffect(() => {
-    const handleSettingsChange = () => setPollingConfigVersion((v) => v + 1);
+    const handleSettingsChange = (e) => {
+      setPollingConfigVersion((v) => v + 1);
+      const settings = e?.detail;
+      if (settings?.categories && typeof settings.categories.firmAdminOnboarding === 'boolean') {
+        setIsPollingActive(settings.categories.firmAdminOnboarding);
+      }
+    };
     window.addEventListener('WhatnotSales:notification-settings-changed', handleSettingsChange);
     window.addEventListener('Auric:notification-settings-changed', handleSettingsChange);
     return () => {
@@ -128,6 +133,14 @@ const FirmAdminOnboarding = () => {
 
   const adminOnboardIntervalMs = getPollingInterval('firmAdminOnboarding', 15);
   const adminOnboardIntervalSec = Math.round(adminOnboardIntervalMs / 1000);
+
+  const handleTogglePolling = useCallback(() => {
+    const nextState = !(isPollingActive && isPollingEnabled('firmAdminOnboarding'));
+    setIsPollingActive(nextState);
+    saveNotificationSettings({
+      categories: { firmAdminOnboarding: nextState }
+    });
+  }, [isPollingActive]);
 
   // Search & Filter
   const [searchTerm, setSearchTerm] = useState('');
@@ -159,13 +172,17 @@ const FirmAdminOnboarding = () => {
   const [onboardSubmitting, setOnboardSubmitting] = useState(false);
   const [onboardApiError, setOnboardApiError] = useState('');
 
-  // Preferences
-  const { preferences: displayPrefs } = useDisplayPreferences();
-
   // 1. Fetch Onboarding Stats & Creators Data
+  const isFetchingRef = useRef(false);
   const fetchData = useCallback(async (isSilent = false) => {
-    if (!isSilent) setLoading(true);
-    setError('');
+    if (isSilent && isFetchingRef.current) return;
+    isFetchingRef.current = true;
+    if (!isSilent) {
+      setLoading(true);
+      setError('');
+    } else {
+      setIsPollingFetching(true);
+    }
 
     try {
       const [statsRes, creatorsRes, companiesRes, usersRes] = await Promise.allSettled([
@@ -174,6 +191,19 @@ const FirmAdminOnboarding = () => {
         getCompaniesApi(),
         getUsersApi({ role: 'SALES_EXECUTIVE' })
       ]);
+
+      // Surface error if primary onboarding endpoints both fail
+      if (statsRes.status === 'rejected' && creatorsRes.status === 'rejected') {
+        const firstErr = statsRes.reason || creatorsRes.reason;
+        if (!isSilent) {
+          setError(firstErr?.response?.data?.message || 'Failed to load onboarding metrics and creators.');
+        }
+        return;
+      }
+
+      if (!isSilent) {
+        setError('');
+      }
 
       // Process Stats
       if (statsRes.status === 'fulfilled' && statsRes.value?.data) {
@@ -246,37 +276,52 @@ const FirmAdminOnboarding = () => {
       setLastPolledAt(new Date());
     } catch (err) {
       console.error('Error fetching admin onboarding data:', err);
-      setError(err?.response?.data?.message || 'Failed to load onboarding metrics and creators.');
+      if (!isSilent) {
+        setError(err?.response?.data?.message || 'Failed to load onboarding metrics and creators.');
+      }
     } finally {
-      if (!isSilent) setLoading(false);
+      isFetchingRef.current = false;
+      if (!isSilent) {
+        setLoading(false);
+      } else {
+        setIsPollingFetching(false);
+      }
     }
   }, []);
 
+  const fetchDataRef = useRef(fetchData);
+  useEffect(() => {
+    fetchDataRef.current = fetchData;
+  }, [fetchData]);
+
   // Initial Load
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    const timer = setTimeout(() => {
+      fetchDataRef.current?.(false);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Polling Effect
   useEffect(() => {
     if (!isPollingActive || !isPollingEnabled('firmAdminOnboarding')) return;
     const interval = setInterval(() => {
       if (document.hidden) return;
-      fetchData(true);
+      fetchDataRef.current?.(true);
     }, adminOnboardIntervalMs);
 
-    const onFocus = () => {
-      if (isPollingEnabled('firmAdminOnboarding')) {
-        fetchData(true);
+    const onVisibilityChange = () => {
+      if (!document.hidden && isPollingEnabled('firmAdminOnboarding')) {
+        fetchDataRef.current?.(true);
       }
     };
-    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       clearInterval(interval);
-      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [isPollingActive, fetchData, adminOnboardIntervalMs, pollingConfigVersion]);
+  }, [isPollingActive, adminOnboardIntervalMs, pollingConfigVersion]);
 
   // Global ESC Key Listener to dismiss modals cleanly
   useEffect(() => {
@@ -330,13 +375,22 @@ const FirmAdminOnboarding = () => {
   }, []);
 
   // Handle URL param creator if opened directly
+  const lastOpenedCreatorIdRef = useRef(null);
   useEffect(() => {
     const creatorIdToOpen = paramSalesExecutiveId || searchParams.get('creator');
-    if (creatorIdToOpen && creators.length > 0) {
+    if (!creatorIdToOpen) {
+      lastOpenedCreatorIdRef.current = null;
+      return;
+    }
+    if (creators.length > 0 && lastOpenedCreatorIdRef.current !== creatorIdToOpen) {
+      lastOpenedCreatorIdRef.current = creatorIdToOpen;
       const foundCreator = creators.find(
         (c) => (c.salesExecutiveId || c._id || c.id) === creatorIdToOpen
       );
-      fetchFirmsByCreator(creatorIdToOpen, foundCreator || { id: creatorIdToOpen, fullName: 'Sales Executive' });
+      const timer = setTimeout(() => {
+        fetchFirmsByCreator(creatorIdToOpen, foundCreator || { id: creatorIdToOpen, fullName: 'Sales Executive' });
+      }, 0);
+      return () => clearTimeout(timer);
     }
   }, [paramSalesExecutiveId, searchParams, creators, fetchFirmsByCreator]);
 
@@ -592,37 +646,43 @@ const FirmAdminOnboarding = () => {
 
     if (!onboardFormData.companyId) errors.companyId = 'Please select a company';
     if (!onboardFormData.firmName.trim()) errors.firmName = 'Firm name is required';
-    if (!onboardFormData.firmCode.trim()) errors.firmCode = 'Firm code is required';
+
+    const codeVal = validateEntityCode(onboardFormData.firmCode);
+    if (!codeVal.isValid) errors.firmCode = codeVal.error;
+
     if (!onboardFormData.contactPerson.trim()) errors.contactPerson = 'Contact person is required';
 
-    if (!onboardFormData.phone.trim()) {
-      errors.phone = 'Phone number is required';
-    } else if (!validatePhone(onboardFormData.phone)) {
-      errors.phone = 'Enter a valid 10-digit phone number';
+    const phoneVal = validatePhone(onboardFormData.phone);
+    if (!phoneVal.isValid) {
+      errors.phone = phoneVal.error;
     }
 
-    if (onboardFormData.alternatePhone && !validatePhone(onboardFormData.alternatePhone)) {
-      errors.alternatePhone = 'Enter a valid 10-digit alternate phone number';
+    if (onboardFormData.alternatePhone) {
+      const altPhoneVal = validatePhone(onboardFormData.alternatePhone);
+      if (!altPhoneVal.isValid) {
+        errors.alternatePhone = altPhoneVal.error;
+      }
     }
 
-    if (!onboardFormData.email.trim()) {
-      errors.email = 'Email address is required';
-    } else if (!validateEmail(onboardFormData.email)) {
-      errors.email = 'Enter a valid email address';
+    const emailVal = validateEmail(onboardFormData.email);
+    if (!emailVal.isValid) {
+      errors.email = emailVal.error;
     }
 
     if (!onboardFormData.address.trim()) errors.address = 'Registered address is required';
     if (!onboardFormData.city.trim()) errors.city = 'City is required';
     if (!onboardFormData.state.trim()) errors.state = 'State is required';
 
-    if (!onboardFormData.pincode.trim()) {
-      errors.pincode = 'Pincode is required';
-    } else if (!validatePincode(onboardFormData.pincode)) {
-      errors.pincode = 'Enter a valid 6-digit Indian pincode';
+    const pinVal = validatePincode(onboardFormData.pincode);
+    if (!pinVal.isValid) {
+      errors.pincode = pinVal.error;
     }
 
-    if (onboardFormData.gstin && !validateGSTIN(onboardFormData.gstin)) {
-      errors.gstin = 'Invalid GSTIN format (15 characters: e.g. 36ABCDE1234F1Z5)';
+    if (onboardFormData.gstin) {
+      const gstinVal = validateGSTIN(onboardFormData.gstin);
+      if (!gstinVal.isValid) {
+        errors.gstin = gstinVal.error;
+      }
     }
 
     if (!onboardFormData.declarationAgreed) {
@@ -738,7 +798,7 @@ const FirmAdminOnboarding = () => {
             {/* Live Polling Status Indicator */}
             <button
               type="button"
-              onClick={() => setIsPollingActive((prev) => !prev)}
+              onClick={handleTogglePolling}
               className={`px-3 py-2 text-xs font-semibold rounded-xl border transition-all flex items-center gap-2 cursor-pointer shadow-xs active:scale-95 ${
                 isPollingActive && isPollingEnabled('firmAdminOnboarding')
                   ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20'
@@ -757,12 +817,20 @@ const FirmAdminOnboarding = () => {
                 )}
                 <span
                   className={`relative inline-flex rounded-full h-2 w-2 ${
-                    isPollingActive && isPollingEnabled('firmAdminOnboarding') ? 'bg-emerald-500' : 'bg-slate-400'
+                    isPollingActive && isPollingEnabled('firmAdminOnboarding')
+                      ? isPollingFetching
+                        ? 'bg-emerald-400 ring-2 ring-emerald-300 animate-pulse'
+                        : 'bg-emerald-500'
+                      : 'bg-slate-400'
                     }`}
                 ></span>
               </span>
               <span className="text-[11px] font-mono font-bold">
-                {isPollingActive && isPollingEnabled('firmAdminOnboarding') ? `Live (${adminOnboardIntervalSec}s)` : 'Paused'}
+                {isPollingActive && isPollingEnabled('firmAdminOnboarding')
+                  ? isPollingFetching
+                    ? 'Updating...'
+                    : `Live (${adminOnboardIntervalSec}s)`
+                  : 'Paused'}
               </span>
             </button>
 
@@ -971,6 +1039,23 @@ const FirmAdminOnboarding = () => {
             </span>
           </div>
         </div>
+
+        {/* Error Banner */}
+        {error && !loading && (
+          <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs font-semibold">
+              <FiAlertCircle className="text-base shrink-0" />
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => fetchData(false)}
+              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         {/* Creators Grid */}
         {loading ? (
@@ -1911,7 +1996,7 @@ const FirmAdminOnboarding = () => {
                         placeholder="e.g. METRO-HYD"
                         value={onboardFormData.firmCode}
                         onChange={(e) => {
-                          setOnboardFormData((prev) => ({ ...prev, firmCode: e.target.value.toUpperCase() }));
+                          setOnboardFormData((prev) => ({ ...prev, firmCode: formatEntityCode(e.target.value) }));
                           if (onboardFormErrors.firmCode) setOnboardFormErrors((prev) => ({ ...prev, firmCode: null }));
                         }}
                         className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white font-mono uppercase focus:outline-none focus:ring-2 focus:ring-blue-500/30"
@@ -2017,10 +2102,10 @@ const FirmAdminOnboarding = () => {
                       </label>
                       <input
                         type="tel"
-                        placeholder="+919876543210"
+                        placeholder="9876543210"
                         value={onboardFormData.phone}
                         onChange={(e) => {
-                          setOnboardFormData((prev) => ({ ...prev, phone: e.target.value }));
+                          setOnboardFormData((prev) => ({ ...prev, phone: formatPhone(e.target.value) }));
                           if (onboardFormErrors.phone) setOnboardFormErrors((prev) => ({ ...prev, phone: null }));
                         }}
                         className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 font-mono"
@@ -2037,11 +2122,17 @@ const FirmAdminOnboarding = () => {
                       </label>
                       <input
                         type="tel"
-                        placeholder="+919811223344"
+                        placeholder="9811223344"
                         value={onboardFormData.alternatePhone}
-                        onChange={(e) => setOnboardFormData((prev) => ({ ...prev, alternatePhone: e.target.value }))}
+                        onChange={(e) => {
+                          setOnboardFormData((prev) => ({ ...prev, alternatePhone: formatPhone(e.target.value) }));
+                          if (onboardFormErrors.alternatePhone) setOnboardFormErrors((prev) => ({ ...prev, alternatePhone: null }));
+                        }}
                         className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 font-mono"
                       />
+                      {onboardFormErrors.alternatePhone && (
+                        <p className="text-[11px] text-rose-500 mt-1">{onboardFormErrors.alternatePhone}</p>
+                      )}
                     </div>
 
                     {/* Email */}
@@ -2149,7 +2240,7 @@ const FirmAdminOnboarding = () => {
                         placeholder="500081"
                         value={onboardFormData.pincode}
                         onChange={(e) => {
-                          setOnboardFormData((prev) => ({ ...prev, pincode: e.target.value }));
+                          setOnboardFormData((prev) => ({ ...prev, pincode: formatPincode(e.target.value) }));
                           if (onboardFormErrors.pincode) setOnboardFormErrors((prev) => ({ ...prev, pincode: null }));
                         }}
                         className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 font-mono"
@@ -2238,7 +2329,10 @@ const FirmAdminOnboarding = () => {
                         maxLength={15}
                         placeholder="36ABCDE1234F1Z5"
                         value={onboardFormData.gstin}
-                        onChange={(e) => setOnboardFormData((prev) => ({ ...prev, gstin: e.target.value.toUpperCase() }))}
+                        onChange={(e) => {
+                          setOnboardFormData((prev) => ({ ...prev, gstin: formatGSTIN(e.target.value) }));
+                          if (onboardFormErrors.gstin) setOnboardFormErrors((prev) => ({ ...prev, gstin: null }));
+                        }}
                         className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white font-mono uppercase focus:outline-none focus:ring-2 focus:ring-blue-500/30"
                       />
                       {onboardFormErrors.gstin && (
