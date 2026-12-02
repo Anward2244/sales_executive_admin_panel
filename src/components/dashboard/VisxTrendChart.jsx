@@ -37,10 +37,49 @@ const formatFullDate = (date) => {
   }
 };
 
+const GRID_INTERVALS = 5;
+const NICE_STEP_FACTORS = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+
+// Compute an aligned [0, intervals * step] domain and exact tickValues so both Y-axes share every grid line
+const buildAlignedAxis = (maxVal, { integerOnly = false, defaultStep = 1, headroom = 1.12 } = {}) => {
+  if (!Number.isFinite(maxVal) || maxVal <= 0) {
+    const step = defaultStep;
+    const tickValues = Array.from({ length: GRID_INTERVALS + 1 }, (_, i) => i * step);
+    return { domain: [0, step * GRID_INTERVALS], tickValues };
+  }
+
+  const targetMax = integerOnly ? Math.max(maxVal * headroom, maxVal + 1) : maxVal * headroom;
+  const rawStep = targetMax / GRID_INTERVALS;
+  const forceInteger = integerOnly || rawStep < 10;
+
+  let step;
+  if (forceInteger && rawStep <= 1) {
+    step = 1;
+  } else {
+    const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
+    const candidate = NICE_STEP_FACTORS.map((f) => f * magnitude).find(
+      (s) => s >= rawStep - 1e-9 && (!forceInteger || Math.abs(s - Math.round(s)) < 1e-9)
+    );
+    step = candidate ?? Math.ceil(rawStep);
+  }
+
+  const tickValues = Array.from({ length: GRID_INTERVALS + 1 }, (_, i) => i * step);
+  return { domain: [0, step * GRID_INTERVALS], tickValues };
+};
+
 const formatRevenueAxis = (val) => {
-  if (val >= 10000000) return `₹${(val / 10000000).toFixed(1)}Cr`;
-  if (val >= 100000) return `₹${(val / 100000).toFixed(1)}L`;
-  if (val >= 1000) return `₹${(val / 1000).toFixed(0)}k`;
+  if (val >= 10000000) {
+    const cr = val / 10000000;
+    return `₹${Math.abs(cr * 10 - Math.round(cr * 10)) < 1e-6 ? cr.toFixed(1) : Number(cr.toFixed(2))}Cr`;
+  }
+  if (val >= 100000) {
+    const l = val / 100000;
+    return `₹${Math.abs(l * 10 - Math.round(l * 10)) < 1e-6 ? l.toFixed(1) : Number(l.toFixed(2))}L`;
+  }
+  if (val >= 1000) {
+    const k = val / 1000;
+    return `₹${Math.abs(k - Math.round(k)) < 1e-6 ? k.toFixed(0) : Number(k.toFixed(1))}k`;
+  }
   return `₹${Math.round(val)}`;
 };
 
@@ -125,25 +164,29 @@ const InnerTrendChart = ({
     });
   }, [data, innerWidth, barWidth, getDate]);
 
+  const revenueAxis = useMemo(() => {
+    const maxVal = data.length ? Math.max(...data.map(getRevenue), 0) : 0;
+    return buildAlignedAxis(maxVal, { defaultStep: 2000, headroom: 1.12 });
+  }, [data, getRevenue]);
+
+  const orderAxis = useMemo(() => {
+    const maxVal = data.length ? Math.max(...data.map(getOrders), 0) : 0;
+    return buildAlignedAxis(maxVal, { integerOnly: true, defaultStep: 1, headroom: 1.15 });
+  }, [data, getOrders]);
+
   const revenueScale = useMemo(() => {
-    if (!data.length) return scaleLinear({ range: [innerHeight, 0] });
-    const maxVal = Math.max(...data.map(getRevenue), 0);
     return scaleLinear({
       range: [innerHeight, 0],
-      domain: [0, maxVal > 0 ? maxVal * 1.18 : 10000],
-      nice: true
+      domain: revenueAxis.domain
     });
-  }, [data, innerHeight, getRevenue]);
+  }, [innerHeight, revenueAxis.domain]);
 
   const orderScale = useMemo(() => {
-    if (!data.length) return scaleLinear({ range: [innerHeight, 0] });
-    const maxVal = Math.max(...data.map(getOrders), 0);
     return scaleLinear({
       range: [innerHeight, 0],
-      domain: [0, maxVal > 0 ? Math.max(Math.ceil(maxVal * 1.25), 4) : 5],
-      nice: true
+      domain: orderAxis.domain
     });
-  }, [data, innerHeight, getOrders]);
+  }, [innerHeight, orderAxis.domain]);
 
   // Pointer move handler for tooltip
   const handlePointerMove = useCallback(
@@ -219,14 +262,14 @@ const InnerTrendChart = ({
         </defs>
 
         <Group left={margin.left} top={margin.top}>
-          {/* Subtle Grid Rows (aligned to Revenue or Orders scale) */}
+          {/* Subtle Grid Rows (shared interval positions across both Y-axes) */}
           <GridRows
             scale={showRevenue ? revenueScale : orderScale}
+            tickValues={showRevenue ? revenueAxis.tickValues : orderAxis.tickValues}
             width={innerWidth}
             strokeDasharray="4 4"
             stroke={isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(0, 0, 0, 0.06)'}
             pointerEvents="none"
-            numTicks={5}
           />
 
           {/* LAYER 1: Orders (Rounded Bars) */}
@@ -331,7 +374,7 @@ const InnerTrendChart = ({
           {showRevenue && (
             <AxisLeft
               scale={revenueScale}
-              numTicks={5}
+              tickValues={revenueAxis.tickValues}
               tickFormat={formatRevenueAxis}
               stroke="transparent"
               tickStroke="transparent"
@@ -352,7 +395,7 @@ const InnerTrendChart = ({
             <AxisRight
               left={innerWidth}
               scale={orderScale}
-              numTicks={Math.min(5, Math.max(...data.map(getOrders), 5))}
+              tickValues={orderAxis.tickValues}
               tickFormat={(val) => Math.round(val)}
               stroke="transparent"
               tickStroke="transparent"

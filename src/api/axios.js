@@ -461,6 +461,56 @@ export const getFirmsByCreatorApi = async (salesExecutiveId, params = {}) => {
   }
 };
 
+export const getFirmBulkTemplateApi = async () => {
+  try {
+    return await api.get('/v1/firms/admin/bulk-template', { responseType: 'blob' });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/firms/admin/bulk-template', { responseType: 'blob' });
+    }
+    throw err;
+  }
+};
+
+export const bulkUploadFirmsApi = async (payload) => {
+  try {
+    return await api.post('/v1/firms/admin/bulk-upload', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/firms/admin/bulk-upload', payload);
+    }
+    throw err;
+  }
+};
+
+export const bulkUploadFirmsFileApi = async (file, options = {}) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (options.companyId) formData.append('companyId', options.companyId);
+  if (options.defaultApprovalStatus) formData.append('defaultApprovalStatus', options.defaultApprovalStatus);
+  if (options.updateExisting !== undefined) formData.append('updateExisting', String(Boolean(options.updateExisting)));
+
+  try {
+    return await api.post('/v1/firms/admin/bulk-upload-file', formData);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/firms/admin/bulk-upload-file', formData);
+    }
+    throw err;
+  }
+};
+
+export const bulkReviewFirmsApi = async (payload) => {
+  try {
+    return await api.patch('/v1/firms/admin/bulk-review', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch('/firms/admin/bulk-review', payload);
+    }
+    throw err;
+  }
+};
+
 
 
 export const getUsersApi = async (params = {}) => {

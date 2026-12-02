@@ -1871,19 +1871,8 @@ const Layout = () => {
           <div className={`w-full mx-auto flex flex-col md:flex-row justify-between items-center text-xs font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'
             }`}>
             <p>© {new Date().getFullYear()} Whatnot Sales Workspace. All rights reserved.</p>
-            <div className="flex items-center space-x-4 mt-2 md:mt-0">
-              {/* <Link to="/help" className="hover:text-blue-500 transition-colors">Help Center</Link> */}
-              <Link to="/settings/privacy-policy" className={`transition-colors ${isDark ? 'hover:text-blue-400' : 'hover:text-blue-600'
-                }`}>
-                Privacy Policy
-              </Link>
-              {/* <span className="px-2 py-0.5 bg-white/10 text-slate-300 rounded-md border border-white/10">
-                v1.2.0
-              </span> */}
-            </div>
           </div>
         </footer>
-
       </div>
 
       {/* Scroll to Top Floating Button (Rendered directly into document.body to avoid parent CSS clipping) */}

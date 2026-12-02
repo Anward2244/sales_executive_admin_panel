@@ -9,7 +9,7 @@ import {
   FiPlus, FiUser, FiCheckCircle, FiEdit2, FiTrash2,
   FiLayers, FiDownload, FiCreditCard, FiChevronLeft, FiChevronRight,
   FiShield, FiAward, FiGlobe, FiMaximize2,
-  FiFilter, FiChevronDown
+  FiFilter, FiChevronDown, FiUploadCloud
 } from 'react-icons/fi';
 import * as XLSX from 'xlsx';
 import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '@/utils/dateUtils';
@@ -26,8 +26,11 @@ import {
   createFirmApi,
   updateFirmApi,
   deleteFirmApi,
-  getCompaniesApi
+  getCompaniesApi,
+  getFirmBulkTemplateApi,
+  bulkReviewFirmsApi
 } from '@/api/axios';
+import BulkFirmUploadModal from './BulkFirmUploadModal';
 import { useConfirm } from '@/context/ConfirmationContext';
 import { formatEntityCode, formatPhone, formatGSTIN, formatPincode } from '@/utils/formatters';
 import { validateEntityCode, validatePhone, validateEmail, validateGSTIN, validatePincode } from '@/utils/validators';
@@ -118,6 +121,18 @@ const Firms = () => {
   const [isBulkCompanyModalOpen, setIsBulkCompanyModalOpen] = useState(false);
   const [bulkTargetCompanyId, setBulkTargetCompanyId] = useState('');
   const [batchProgress, setBatchProgress] = useState(null);
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
+  const [isBulkUploadModalOpen, setIsBulkUploadModalOpen] = useState(false);
+  const [isBulkReviewModalOpen, setIsBulkReviewModalOpen] = useState(false);
+  const [bulkReviewSubmitting, setBulkReviewSubmitting] = useState(false);
+  const [bulkReviewError, setBulkReviewError] = useState('');
+  const [bulkReviewForm, setBulkReviewForm] = useState({
+    approvalStatus: 'APPROVED',
+    rejectionReason: '',
+    creditDays: 30,
+    creditLimit: 500000,
+    cashDiscount: 2
+  });
   const abortBatchRef = useRef(false);
 
   // URL Search & Filter Params (matching Users.jsx)
@@ -1172,6 +1187,151 @@ const Firms = () => {
     setTimeout(() => setSuccessToast(''), 4000);
   };
 
+  const handleDownloadBulkTemplate = async () => {
+    if (downloadingTemplate) return;
+    setDownloadingTemplate(true);
+    try {
+      const response = await getFirmBulkTemplateApi();
+      const contentType = (response.headers?.['content-type'] || response.data?.type || '').toLowerCase();
+
+      if (contentType.includes('application/json') && response.data instanceof Blob) {
+        const text = await response.data.text();
+        const json = JSON.parse(text);
+        if (json?.success === false) {
+          throw new Error(json.message || 'Failed to download bulk template.');
+        }
+
+        const downloadUrl = json?.url || json?.templateUrl || json?.data?.url || json?.data?.templateUrl;
+        if (downloadUrl) {
+          const link = document.createElement('a');
+          link.href = downloadUrl;
+          link.download = 'Firms_Bulk_Template.xlsx';
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          toast.success('Bulk firms template downloaded.');
+          return;
+        }
+
+        const rows = Array.isArray(json?.data)
+          ? json.data
+          : Array.isArray(json?.rows)
+            ? json.rows
+            : Array.isArray(json?.sampleRows)
+              ? json.sampleRows
+              : Array.isArray(json?.data?.rows)
+                ? json.data.rows
+                : Array.isArray(json?.data?.sampleRows)
+                  ? json.data.sampleRows
+                  : null;
+        const columns = Array.isArray(json?.columns)
+          ? json.columns
+          : Array.isArray(json?.headers)
+            ? json.headers
+            : Array.isArray(json?.data?.columns)
+              ? json.data.columns
+              : Array.isArray(json?.data?.headers)
+                ? json.data.headers
+                : null;
+
+        if (rows || columns) {
+          const worksheet = rows && rows.length > 0
+            ? XLSX.utils.json_to_sheet(rows)
+            : XLSX.utils.aoa_to_sheet([columns || []]);
+          const workbook = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(workbook, worksheet, 'Firms Template');
+          XLSX.writeFile(workbook, 'Firms_Bulk_Template.xlsx');
+          toast.success('Bulk firms template downloaded.');
+          return;
+        }
+
+        throw new Error(json?.message || 'Unexpected template response format.');
+      }
+
+      const disposition = response.headers?.['content-disposition'] || '';
+      const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+      const plainMatch = disposition.match(/filename=["']?([^"';]+)["']?/i);
+      const defaultExt = contentType.includes('csv') ? 'csv' : contentType.includes('ms-excel') ? 'xls' : 'xlsx';
+      const filename = utf8Match?.[1]
+        ? decodeURIComponent(utf8Match[1].trim())
+        : plainMatch?.[1]
+          ? plainMatch[1].trim()
+          : `Firms_Bulk_Template.${defaultExt}`;
+
+      const blob = response.data instanceof Blob
+        ? response.data
+        : new Blob([response.data], { type: contentType || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(blobUrl);
+      toast.success('Bulk firms template downloaded.');
+    } catch (err) {
+      let message = err?.message || 'Failed to download bulk firms template.';
+      if (err?.response?.data instanceof Blob) {
+        try {
+          const errText = await err.response.data.text();
+          const parsed = JSON.parse(errText);
+          if (parsed?.message) message = parsed.message;
+        } catch {
+          // ignore non-JSON blob errors
+        }
+      } else if (err?.response?.data?.message) {
+        message = err.response.data.message;
+      }
+      toast.error(message);
+    } finally {
+      setDownloadingTemplate(false);
+    }
+  };
+
+  const handleBulkReviewSubmit = async (e) => {
+    e.preventDefault();
+    if (selectedFirmIds.length === 0 || bulkReviewSubmitting) return;
+
+    const status = (bulkReviewForm.approvalStatus || 'APPROVED').toUpperCase();
+    const reason = (bulkReviewForm.rejectionReason || '').trim();
+    if (status === 'REJECTED' && !reason) {
+      setBulkReviewError('Rejection reason is required when rejecting firms.');
+      return;
+    }
+
+    setBulkReviewError('');
+    setBulkReviewSubmitting(true);
+
+    try {
+      const payload = {
+        firmIds: selectedFirmIds,
+        approvalStatus: status,
+        creditDays: Number(bulkReviewForm.creditDays) || 0,
+        creditLimit: Number(bulkReviewForm.creditLimit) || 0,
+        cashDiscount: Number(bulkReviewForm.cashDiscount) || 0
+      };
+      if (reason || status === 'REJECTED') {
+        payload.rejectionReason = reason;
+      }
+
+      const res = await bulkReviewFirmsApi(payload);
+      toast.success(
+        res?.data?.message ||
+          `Bulk reviewed ${selectedFirmIds.length} firm(s) as ${status}.`
+      );
+      setIsBulkReviewModalOpen(false);
+      setSelectedFirmIds([]);
+      await fetchFirms(true);
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Failed to bulk review firms.';
+      setBulkReviewError(msg);
+      toast.error(msg);
+    } finally {
+      setBulkReviewSubmitting(false);
+    }
+  };
+
   return (
     <div className="space-y-6 w-full pb-10">
       {/* Top Title & Header Search */}
@@ -1251,6 +1411,33 @@ const Firms = () => {
                   {selectedFirmIds.length}
                 </span>
               )}
+            </button>
+
+            {/* Bulk Upload Firms/Dealers Button */}
+            <button
+              type="button"
+              onClick={() => setIsBulkUploadModalOpen(true)}
+              title="Bulk upload dealers via sheet or batch entries"
+              className="flex items-center gap-2 px-3.5 py-2 bg-white dark:bg-slate-800/90 border border-slate-200/80 dark:border-white/10 hover:border-indigo-500/40 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-full transition-all shadow-md cursor-pointer active:scale-95 shrink-0"
+            >
+              <FiUploadCloud className="text-sm text-indigo-500" />
+              <span>Bulk Upload</span>
+            </button>
+
+            {/* Download Bulk Template Button */}
+            <button
+              type="button"
+              onClick={handleDownloadBulkTemplate}
+              disabled={downloadingTemplate}
+              title="Download bulk firms import template"
+              className="flex items-center gap-2 px-3.5 py-2 bg-white dark:bg-slate-800/90 border border-slate-200/80 dark:border-white/10 hover:border-emerald-500/40 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-full transition-all shadow-md cursor-pointer active:scale-95 shrink-0 disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {downloadingTemplate ? (
+                <FiLoader className="text-sm text-emerald-500 animate-spin" />
+              ) : (
+                <FiDownload className="text-sm text-emerald-500" />
+              )}
+              <span>{downloadingTemplate ? 'Downloading...' : 'Bulk Template'}</span>
             </button>
           </div>
 
@@ -3279,7 +3466,7 @@ const Firms = () => {
         )}
 
       {/* Floating Bulk Action Bar */}
-      {isBulkMode && (
+      {isBulkMode && !isBulkReviewModalOpen && !isBulkCompanyModalOpen && !isBulkUploadModalOpen && (
         <BulkActionBar
           selectedCount={selectedFirmIds.length}
           totalCount={filteredFirms.length}
@@ -3291,6 +3478,24 @@ const Firms = () => {
             setSelectedFirmIds([]);
           }}
           actions={[
+            {
+              id: 'bulk-review',
+              label: 'Bulk Review',
+              icon: FiCheckCircle,
+              variant: 'success',
+              disabled: selectedFirmIds.length === 0,
+              onClick: () => {
+                setBulkReviewError('');
+                setBulkReviewForm({
+                  approvalStatus: 'APPROVED',
+                  rejectionReason: '',
+                  creditDays: 30,
+                  creditLimit: 500000,
+                  cashDiscount: 2
+                });
+                setIsBulkReviewModalOpen(true);
+              }
+            },
             {
               id: 'activate',
               label: 'Activate',
@@ -3400,6 +3605,165 @@ const Firms = () => {
           </div>
         </div>
       )}
+
+      {/* Bulk Review Firms Modal (PATCH /firms/admin/bulk-review) */}
+      {isBulkReviewModalOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4">
+            <div
+              className="fixed inset-0 dark:bg-slate-950/60 backdrop-blur-lg transition-opacity"
+              onClick={() => !bulkReviewSubmitting && setIsBulkReviewModalOpen(false)}
+            />
+            <div className="relative w-full max-w-lg bg-white/95 dark:bg-slate-950/90 border border-slate-200/80 dark:border-white/10 rounded-3xl shadow-2xl overflow-hidden flex flex-col z-10 animate-in fade-in zoom-in-95 duration-200 backdrop-blur-xl">
+              <div className="p-5 sm:p-6 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between bg-gradient-to-r from-emerald-600/80 via-teal-600/75 to-emerald-700/80">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-2xl bg-white/20 text-white shadow-md shrink-0">
+                    <FiCheckCircle size={20} />
+                  </div>
+                  <div>
+                    <h3 className="text-base sm:text-lg font-bold text-white">Bulk Review Firms</h3>
+                    <p className="text-[11px] text-emerald-50/90 mt-0.5">
+                      {selectedFirmIds.length} firm(s) selected
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={bulkReviewSubmitting}
+                  onClick={() => setIsBulkReviewModalOpen(false)}
+                  className="p-2 text-white/80 hover:text-white hover:bg-white/15 rounded-xl transition-colors cursor-pointer disabled:opacity-40"
+                >
+                  <FiX size={18} />
+                </button>
+              </div>
+
+              <form onSubmit={handleBulkReviewSubmit} className="p-5 sm:p-6 space-y-4">
+                {bulkReviewError && (
+                  <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-500/30 flex items-center gap-2 text-xs text-rose-600 dark:text-rose-400 font-medium">
+                    <FiAlertCircle className="text-base shrink-0" />
+                    <span>{bulkReviewError}</span>
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5 block">
+                    Approval Status
+                  </label>
+                  <CustomDropdown
+                    value={bulkReviewForm.approvalStatus}
+                    onChange={(val) =>
+                      setBulkReviewForm((prev) => ({ ...prev, approvalStatus: val }))
+                    }
+                    options={[
+                      { value: 'APPROVED', label: 'APPROVED' },
+                      { value: 'REJECTED', label: 'REJECTED' },
+                      { value: 'PENDING', label: 'PENDING' }
+                    ]}
+                    statusColor="!px-3.5 !py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl text-xs font-bold text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5 block">
+                    Rejection Reason{' '}
+                    {bulkReviewForm.approvalStatus === 'REJECTED' && (
+                      <span className="text-rose-500">*</span>
+                    )}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={bulkReviewForm.rejectionReason}
+                    onChange={(e) =>
+                      setBulkReviewForm((prev) => ({ ...prev, rejectionReason: e.target.value }))
+                    }
+                    placeholder={
+                      bulkReviewForm.approvalStatus === 'REJECTED'
+                        ? 'Enter reason for rejection...'
+                        : 'Optional review notes or rejection reason...'
+                    }
+                    className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1.5 block">
+                      Credit Days
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={bulkReviewForm.creditDays}
+                      onChange={(e) =>
+                        setBulkReviewForm((prev) => ({ ...prev, creditDays: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl text-xs font-semibold text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1.5 block">
+                      Credit Limit (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={bulkReviewForm.creditLimit}
+                      onChange={(e) =>
+                        setBulkReviewForm((prev) => ({ ...prev, creditLimit: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl text-xs font-semibold text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1.5 block">
+                      Cash Discount (%)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={bulkReviewForm.cashDiscount}
+                      onChange={(e) =>
+                        setBulkReviewForm((prev) => ({ ...prev, cashDiscount: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl text-xs font-semibold text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-2 flex items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    disabled={bulkReviewSubmitting}
+                    onClick={() => setIsBulkReviewModalOpen(false)}
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 text-xs font-bold rounded-xl transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={bulkReviewSubmitting}
+                    className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition-all shadow-lg shadow-emerald-600/25 cursor-pointer disabled:opacity-50"
+                  >
+                    {bulkReviewSubmitting && <FiLoader className="animate-spin text-xs" />}
+                    <span>{bulkReviewSubmitting ? 'Submitting...' : 'Submit Review'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Bulk Upload Firms & Dealers Modal */}
+      <BulkFirmUploadModal
+        isOpen={isBulkUploadModalOpen}
+        onClose={() => setIsBulkUploadModalOpen(false)}
+        companyOptions={allCompanyOptions}
+        onDownloadTemplate={handleDownloadBulkTemplate}
+        downloadingTemplate={downloadingTemplate}
+        onSuccess={() => fetchFirms(true)}
+      />
 
       {/* Lightbox Document Preview Modal (Portal) */}
       {docPreviewModal.isOpen &&

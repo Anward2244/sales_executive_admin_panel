@@ -1423,13 +1423,13 @@ const Dashboard = () => {
             )}
 
             {/* Chart Canvas with Floating Side Navigation Chevrons */}
-            <div className="pt-4 min-h-[320px] relative group/chart">
+            <div className="pt-4 px-5 min-h-[320px] relative group/chart">
               {/* Floating Left Arrow on Chart Edge */}
               <button
                 type="button"
                 onClick={handlePrevTrendPeriod}
                 title="Previous period (e.g. Last Week)"
-                className="absolute left-1 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-white/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-white/10 shadow-lg flex items-center justify-center opacity-0 group-hover/chart:opacity-90 hover:!opacity-100 hover:scale-110 hover:text-blue-600 dark:hover:text-blue-400 transition-all cursor-pointer"
+                className="absolute -left-4 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-white/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-white/10 shadow-lg flex items-center justify-center opacity-0 group-hover/chart:opacity-90 hover:!opacity-100 hover:scale-110 hover:text-blue-600 dark:hover:text-blue-400 transition-all cursor-pointer"
               >
                 <FiChevronLeft size={18} />
               </button>
@@ -1440,7 +1440,7 @@ const Dashboard = () => {
                 onClick={handleNextTrendPeriod}
                 disabled={!canGoNextTrend}
                 title={canGoNextTrend ? 'Next period' : 'At current period'}
-                className={`absolute right-1 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-white/10 shadow-lg flex items-center justify-center transition-all ${canGoNextTrend
+                className={`absolute -right-4 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-white/10 shadow-lg flex items-center justify-center transition-all ${canGoNextTrend
                   ? 'text-slate-700 dark:text-slate-200 opacity-0 group-hover/chart:opacity-90 hover:!opacity-100 hover:scale-110 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer'
                   : 'opacity-0 pointer-events-none'
                   }`}
