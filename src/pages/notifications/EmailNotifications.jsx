@@ -20,7 +20,10 @@ import {
   FiPlus,
   FiTrash2,
   FiLoader,
-  FiHash
+  FiHash,
+  FiEye,
+  FiDownload,
+  FiFileText
 } from 'react-icons/fi';
 import {
   MdNotificationsNone
@@ -29,7 +32,11 @@ import {
   getEmailLogsApi,
   resendEmailApi,
   getEmailRecipientsApi,
-  updateEmailRecipientsApi
+  updateEmailRecipientsApi,
+  getEmailPreviewHtmlApi,
+  getEmailPreviewPdfApi,
+  sendTestEmailPreviewApi,
+  getPurchaseOrdersApi
 } from '@/api/axios';
 import PageHeader from '@/components/ui/PageHeader';
 import Card from '@/components/ui/Card';
@@ -93,6 +100,21 @@ const EmailNotifications = () => {
   const [customRecipientInput, setCustomRecipientInput] = useState('');
   const [customRecipientError, setCustomRecipientError] = useState('');
   const [resending, setResending] = useState(false);
+
+  // Email Template Preview & Test Send Modal (GET /emails/preview/html, /pdf, POST /test-send)
+  const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
+  const [previewHtml, setPreviewHtml] = useState('');
+  const [loadingPreviewHtml, setLoadingPreviewHtml] = useState(false);
+  const [previewHtmlError, setPreviewHtmlError] = useState('');
+  const [downloadingPreviewPdf, setDownloadingPreviewPdf] = useState(false);
+  const [testEmailInput, setTestEmailInput] = useState('admin@whatnot.in');
+  const [testEmailError, setTestEmailError] = useState('');
+  const [testCcList, setTestCcList] = useState([]);
+  const [testCcInput, setTestCcInput] = useState('');
+  const [testCcError, setTestCcError] = useState('');
+  const [testPoId, setTestPoId] = useState('');
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [previewPoOptions, setPreviewPoOptions] = useState([]);
 
 
   // Helper for human-friendly relative time
@@ -399,7 +421,8 @@ const EmailNotifications = () => {
       if (
         ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) ||
         isRecipientsModalOpen ||
-        resendTarget
+        resendTarget ||
+        isPreviewModalOpen
       ) {
         return;
       }
@@ -422,7 +445,7 @@ const EmailNotifications = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handlePrevLog, handleNextLog, isRecipientsModalOpen, resendTarget, isMobileDetailOpen]);
+  }, [handlePrevLog, handleNextLog, isRecipientsModalOpen, resendTarget, isPreviewModalOpen, isMobileDetailOpen]);
 
   // Handlers that safely reset to page 1 on filter changes
   const handleSearchChange = (val) => {
@@ -567,6 +590,173 @@ const EmailNotifications = () => {
     }
   };
 
+  // --- Email Preview & Test Send Handlers ---
+  const fetchPreviewHtml = useCallback(async () => {
+    setLoadingPreviewHtml(true);
+    setPreviewHtmlError('');
+    try {
+      const res = await getEmailPreviewHtmlApi();
+      const raw = res.data;
+      let htmlContent = '';
+      if (typeof raw === 'string') {
+        try {
+          const parsed = JSON.parse(raw);
+          htmlContent = parsed?.html || parsed?.data?.html || parsed?.data || raw;
+        } catch {
+          htmlContent = raw;
+        }
+      } else if (raw && typeof raw === 'object') {
+        htmlContent = raw.html || raw.data?.html || raw.data || '';
+      }
+      setPreviewHtml(typeof htmlContent === 'string' ? htmlContent : '');
+    } catch (err) {
+      console.error('Failed to load email HTML preview:', err);
+      setPreviewHtmlError(err.response?.data?.message || err.message || 'Failed to load email template preview.');
+    } finally {
+      setLoadingPreviewHtml(false);
+    }
+  }, []);
+
+  const handleOpenPreviewModal = async () => {
+    setIsPreviewModalOpen(true);
+    setTestEmailError('');
+    setTestCcError('');
+    fetchPreviewHtml();
+
+    if (previewPoOptions.length === 0) {
+      try {
+        const res = await getPurchaseOrdersApi({ limit: 25 });
+        const list = res.data?.data || res.data?.orders || res.data || [];
+        if (Array.isArray(list)) {
+          setPreviewPoOptions(
+            list.slice(0, 25).map((po) => ({
+              value: po._id || po.id,
+              label: `${po.poNumber || po.orderNumber || po._id}${po.firmId?.name ? ` — ${po.firmId.name}` : ''}`
+            }))
+          );
+        }
+      } catch {
+        // optional helper list; user can still enter poId manually or leave blank
+      }
+    }
+  };
+
+  const handleDownloadPreviewPdf = async () => {
+    if (downloadingPreviewPdf) return;
+    setDownloadingPreviewPdf(true);
+    try {
+      const response = await getEmailPreviewPdfApi();
+      const contentType = (response.headers?.['content-type'] || response.data?.type || '').toLowerCase();
+
+      if (contentType.includes('application/json') && response.data instanceof Blob) {
+        const text = await response.data.text();
+        const json = JSON.parse(text);
+        if (json?.success === false) {
+          throw new Error(json.message || 'Failed to generate preview PDF.');
+        }
+        const downloadUrl = json?.url || json?.pdfUrl || json?.data?.url || json?.data?.pdfUrl;
+        if (downloadUrl) {
+          const link = document.createElement('a');
+          link.href = downloadUrl;
+          link.download = 'PO-2026-PREVIEW.pdf';
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          toast.success('Sample PO PDF downloaded.');
+          return;
+        }
+        throw new Error(json?.message || 'Unexpected preview PDF response format.');
+      }
+
+      const disposition = response.headers?.['content-disposition'] || '';
+      const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+      const plainMatch = disposition.match(/filename=["']?([^"';]+)["']?/i);
+      const filename = utf8Match?.[1]
+        ? decodeURIComponent(utf8Match[1].trim())
+        : plainMatch?.[1]
+          ? plainMatch[1].trim()
+          : 'PO-2026-PREVIEW.pdf';
+
+      const blob = response.data instanceof Blob
+        ? response.data
+        : new Blob([response.data], { type: contentType || 'application/pdf' });
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+      toast.success('Sample PO PDF downloaded.');
+    } catch (err) {
+      console.error('Download preview PDF error:', err);
+      let message = err?.message || 'Failed to download preview PDF.';
+      if (err?.response?.data instanceof Blob) {
+        try {
+          const errText = await err.response.data.text();
+          const parsed = JSON.parse(errText);
+          if (parsed?.message) message = parsed.message;
+        } catch {
+          // ignore non-JSON blob errors
+        }
+      } else if (err?.response?.data?.message) {
+        message = err.response.data.message;
+      }
+      toast.error(message);
+    } finally {
+      setDownloadingPreviewPdf(false);
+    }
+  };
+
+  const handleAddTestCc = () => {
+    const email = testCcInput.trim().toLowerCase();
+    if (!email) return;
+    if (!validateEmail(email)) {
+      setTestCcError('Please enter a valid CC email address.');
+      return;
+    }
+    if (testCcList.includes(email)) {
+      setTestCcError('This CC email is already added.');
+      return;
+    }
+    setTestCcList((prev) => [...prev, email]);
+    setTestCcInput('');
+    setTestCcError('');
+  };
+
+  const handleRemoveTestCc = (emailToRemove) => {
+    setTestCcList((prev) => prev.filter((em) => em !== emailToRemove));
+  };
+
+  const handleSendTestEmail = async (e) => {
+    e.preventDefault();
+    const targetEmail = testEmailInput.trim();
+    if (!targetEmail || !validateEmail(targetEmail)) {
+      setTestEmailError('Please enter a valid recipient email address.');
+      return;
+    }
+
+    setSendingTestEmail(true);
+    setTestEmailError('');
+    try {
+      const payload = {
+        testEmail: targetEmail,
+        cc: testCcList,
+        ...(testPoId.trim() ? { poId: testPoId.trim() } : {})
+      };
+      const res = await sendTestEmailPreviewApi(payload);
+      toast.success(res.data?.message || `Test email sent to ${targetEmail}!`);
+    } catch (err) {
+      console.error('Test send email error:', err);
+      const errMsg = err.response?.data?.message || err.message || 'Failed to send test email.';
+      setTestEmailError(errMsg);
+      toast.error(errMsg);
+    } finally {
+      setSendingTestEmail(false);
+    }
+  };
+
   return (
     <div className="relative space-y-5 min-h-full w-full pb-10">
       {/* Page Header */}
@@ -604,6 +794,17 @@ const EmailNotifications = () => {
               title="Refresh logs & recipients"
             >
               <FiRefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-blue-600' : ''}`} />
+            </button>
+
+            {/* Template Preview & Test Send Button */}
+            <button
+              type="button"
+              onClick={handleOpenPreviewModal}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10 hover:border-indigo-500/40 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 transition-all cursor-pointer shadow-xs"
+              title="Preview PO Email HTML/PDF & Send Test Email"
+            >
+              <FiEye className="text-xs text-indigo-500" />
+              <span>Template Preview</span>
             </button>
 
             {/* Manage PO Recipients Button */}
@@ -1591,6 +1792,260 @@ const EmailNotifications = () => {
                 )}
               </button>
             </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          EMAIL TEMPLATE PREVIEW & TEST SEND MODAL
+          GET /emails/preview/html | GET /emails/preview/pdf | POST /emails/preview/test-send
+         ========================================================================= */}
+      {isPreviewModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md animate-fade-in">
+          <div className="relative w-full max-w-6xl h-[88vh] bg-white/95 dark:bg-slate-950/90 backdrop-blur-2xl border border-slate-200/80 dark:border-white/10 rounded-3xl shadow-2xl overflow-hidden flex flex-col">
+            {/* Header */}
+            <div className="px-5 py-4 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-3 bg-gradient-to-r from-indigo-600/80 via-blue-600/75 to-cyan-600/70 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0 border border-white/25">
+                  <FiFileText size={17} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-white truncate">
+                    PO Email Template Preview & Test Send
+                  </h3>
+                  <p className="text-[11px] font-mono text-blue-100/90 truncate">
+                    GET /emails/preview/html &bull; GET /emails/preview/pdf &bull; POST /emails/preview/test-send
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={fetchPreviewHtml}
+                  disabled={loadingPreviewHtml}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+                  title="Reload HTML Preview"
+                >
+                  <FiRefreshCw className={`w-3.5 h-3.5 ${loadingPreviewHtml ? 'animate-spin' : ''}`} />
+                  <span className="hidden sm:inline">Refresh</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadPreviewPdf}
+                  disabled={downloadingPreviewPdf}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition-all cursor-pointer shadow-sm disabled:opacity-50"
+                  title="Download Sample Tally-style PO PDF (GET /emails/preview/pdf)"
+                >
+                  {downloadingPreviewPdf ? (
+                    <FiLoader className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <FiDownload className="w-3.5 h-3.5" />
+                  )}
+                  <span>{downloadingPreviewPdf ? 'Downloading...' : 'Sample PDF'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPreviewModalOpen(false)}
+                  className="p-1.5 text-white/80 hover:text-white hover:bg-white/15 rounded-xl transition-colors cursor-pointer"
+                  title="Close"
+                >
+                  <FiX size={18} />
+                </button>
+              </div>
+            </div>
+
+            {/* Body: Split View (HTML Preview Left + Test Send Form Right) */}
+            <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+              {/* Left: HTML Preview Pane */}
+              <div className="lg:col-span-8 flex flex-col min-h-0 bg-slate-100 dark:bg-slate-900/70 border-b lg:border-b-0 lg:border-r border-slate-200/80 dark:border-white/10">
+                <div className="px-4 py-2.5 border-b border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-slate-900/80 flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                    <FiEye className="text-indigo-500" />
+                    Rendered Email HTML Preview
+                  </span>
+                  <span className="text-[11px] font-mono text-slate-400">
+                    PO-2026-PREVIEW
+                  </span>
+                </div>
+
+                <div className="flex-1 min-h-0 relative overflow-hidden">
+                  {loadingPreviewHtml ? (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-500 dark:text-slate-400">
+                      <FiLoader className="text-2xl animate-spin text-indigo-500" />
+                      <span className="text-xs font-semibold">Loading email template preview...</span>
+                    </div>
+                  ) : previewHtmlError ? (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center gap-3">
+                      <FiAlertCircle className="text-3xl text-rose-500" />
+                      <p className="text-xs font-semibold text-rose-600 dark:text-rose-400 max-w-md">
+                        {previewHtmlError}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={fetchPreviewHtml}
+                        className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Retry Preview
+                      </button>
+                    </div>
+                  ) : (
+                    <iframe
+                      title="PO Email Template Preview"
+                      srcDoc={previewHtml}
+                      sandbox="allow-same-origin"
+                      className="w-full h-full border-0 bg-[#F1F5F9]"
+                    />
+                  )}
+                </div>
+              </div>
+
+              {/* Right: Test Send Form */}
+              <div className="lg:col-span-4 flex flex-col min-h-0 bg-white dark:bg-slate-950/60 overflow-y-auto custom-scrollbar p-5">
+                <div className="mb-4">
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <FiSend className="text-blue-500" />
+                    Send Test Email
+                  </h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    Dispatch a test PO confirmation email with the attached Tally-style PDF.
+                  </p>
+                </div>
+
+                <form onSubmit={handleSendTestEmail} className="space-y-4 flex-1 flex flex-col">
+                  {/* testEmail */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Test Recipient Email <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="email"
+                      value={testEmailInput}
+                      onChange={(e) => {
+                        setTestEmailInput(e.target.value);
+                        if (testEmailError) setTestEmailError('');
+                      }}
+                      placeholder="admin@whatnot.in"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-black/25 border border-slate-200 dark:border-white/10 rounded-xl text-xs font-medium text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                      required
+                    />
+                    {testEmailError && (
+                      <p className="text-[11px] text-rose-500 font-semibold mt-1">{testEmailError}</p>
+                    )}
+                  </div>
+
+                  {/* Optional poId */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Purchase Order ID <span className="text-slate-400 font-normal">(Optional)</span>
+                    </label>
+                    {previewPoOptions.length > 0 && (
+                      <div className="mb-2">
+                        <CustomDropdown
+                          value={testPoId}
+                          onChange={(val) => setTestPoId(val || '')}
+                          options={[
+                            { value: '', label: 'Use Sample Preview PO' },
+                            ...previewPoOptions
+                          ]}
+                          placeholder="Select a Purchase Order (optional)"
+                        />
+                      </div>
+                    )}
+                    <input
+                      type="text"
+                      value={testPoId}
+                      onChange={(e) => setTestPoId(e.target.value)}
+                      placeholder="Enter PO ID or leave blank for sample"
+                      className="w-full px-3.5 py-2 bg-slate-50 dark:bg-black/25 border border-slate-200 dark:border-white/10 rounded-xl text-xs font-mono text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                    />
+                  </div>
+
+                  {/* cc list */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                      CC Recipients <span className="text-slate-400 font-normal">(Optional)</span>
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="email"
+                        value={testCcInput}
+                        onChange={(e) => {
+                          setTestCcInput(e.target.value);
+                          if (testCcError) setTestCcError('');
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddTestCc();
+                          }
+                        }}
+                        placeholder="Add CC email & press Enter"
+                        className="flex-1 min-w-0 px-3 py-2 bg-slate-50 dark:bg-black/25 border border-slate-200 dark:border-white/10 rounded-xl text-xs font-medium text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddTestCc}
+                        className="px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold cursor-pointer shrink-0"
+                      >
+                        <FiPlus size={14} />
+                      </button>
+                    </div>
+                    {testCcError && (
+                      <p className="text-[11px] text-rose-500 font-semibold mt-1">{testCcError}</p>
+                    )}
+
+                    {testCcList.length > 0 && (
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {testCcList.map((ccEmail) => (
+                          <span
+                            key={ccEmail}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-500/10 border border-blue-200/70 dark:border-blue-500/20 text-[11px] font-medium text-blue-700 dark:text-blue-300"
+                          >
+                            <span>{ccEmail}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveTestCc(ccEmail)}
+                              className="text-blue-400 hover:text-rose-500 cursor-pointer"
+                            >
+                              <FiX size={12} />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-auto pt-4 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsPreviewModalOpen(false)}
+                      disabled={sendingTestEmail}
+                      className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 rounded-xl font-bold text-xs cursor-pointer"
+                    >
+                      Close
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={sendingTestEmail}
+                      className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs shadow-md shadow-blue-500/25 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                    >
+                      {sendingTestEmail ? (
+                        <>
+                          <FiLoader className="animate-spin text-sm" />
+                          <span>Sending...</span>
+                        </>
+                      ) : (
+                        <>
+                          <FiSend size={13} />
+                          <span>Send Test Email</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              </div>
             </div>
           </div>
         </div>

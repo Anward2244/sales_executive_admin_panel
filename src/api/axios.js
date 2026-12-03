@@ -743,6 +743,17 @@ export const getPurchaseOrderByIdApi = async (id) => {
   }
 };
 
+export const getPurchaseOrderPdfApi = async (id) => {
+  try {
+    return await api.get(`/v1/purchase-orders/${id}/pdf`, { responseType: 'blob' });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get(`/purchase-orders/${id}/pdf`, { responseType: 'blob' });
+    }
+    throw err;
+  }
+};
+
 export const approvePurchaseOrderApi = async (id, data = {}) => {
   try {
     return await api.patch(`/v1/purchase-orders/${id}/approve`, data);
@@ -852,6 +863,39 @@ export const updateEmailRecipientsApi = async (recipients = []) => {
   } catch (err) {
     if (err.response?.status === 404) {
       return await api.put('/v1/emails/recipients', { recipients });
+    }
+    throw err;
+  }
+};
+
+export const getEmailPreviewHtmlApi = async () => {
+  try {
+    return await api.get('/emails/preview/html', { responseType: 'text' });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/v1/emails/preview/html', { responseType: 'text' });
+    }
+    throw err;
+  }
+};
+
+export const getEmailPreviewPdfApi = async () => {
+  try {
+    return await api.get('/emails/preview/pdf', { responseType: 'blob' });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/v1/emails/preview/pdf', { responseType: 'blob' });
+    }
+    throw err;
+  }
+};
+
+export const sendTestEmailPreviewApi = async (data = {}) => {
+  try {
+    return await api.post('/emails/preview/test-send', data);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/v1/emails/preview/test-send', data);
     }
     throw err;
   }

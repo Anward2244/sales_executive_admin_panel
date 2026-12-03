@@ -123,6 +123,8 @@ const Firms = () => {
   const [batchProgress, setBatchProgress] = useState(null);
   const [downloadingTemplate, setDownloadingTemplate] = useState(false);
   const [isBulkUploadModalOpen, setIsBulkUploadModalOpen] = useState(false);
+  const [isBulkMenuOpen, setIsBulkMenuOpen] = useState(false);
+  const bulkMenuRef = useRef(null);
   const [isBulkReviewModalOpen, setIsBulkReviewModalOpen] = useState(false);
   const [bulkReviewSubmitting, setBulkReviewSubmitting] = useState(false);
   const [bulkReviewError, setBulkReviewError] = useState('');
@@ -134,6 +136,24 @@ const Firms = () => {
     cashDiscount: 2
   });
   const abortBatchRef = useRef(false);
+
+  useEffect(() => {
+    if (!isBulkMenuOpen) return;
+    const handleClickOutside = (e) => {
+      if (bulkMenuRef.current && !bulkMenuRef.current.contains(e.target)) {
+        setIsBulkMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setIsBulkMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isBulkMenuOpen]);
 
   // URL Search & Filter Params (matching Users.jsx)
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1374,7 +1394,7 @@ const Firms = () => {
       />
 
       {/* Unified Action & Filter Bar (matching Products.jsx) */}
-      <div className="bg-white/40 dark:bg-slate-900/60 backdrop-blur-xl p-2.5 sm:px-3 sm:py-2 rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-md transition-all duration-200">
+      <div className="relative z-30 bg-white/40 dark:bg-slate-900/60 p-2.5 sm:px-3 sm:py-2 rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-md transition-all duration-200">
         {/* Top Row: Primary Actions, Status Tabs, Filter Toggle & Reset */}
         <div className="flex flex-col lg:flex-row gap-2.5 items-stretch lg:items-center justify-between">
           {/* Left: Action Controls */}
@@ -1392,53 +1412,82 @@ const Firms = () => {
               <span>Add Firm</span>
             </button>
 
-            {/* Bulk Operations Toggle Button */}
-            <button
-              type="button"
-              onClick={() => {
-                setIsBulkMode((prev) => !prev);
-                if (isBulkMode) setSelectedFirmIds([]);
-              }}
-              className={`flex items-center gap-2 px-3.5 py-2 border text-xs font-bold rounded-full transition-all shadow-md cursor-pointer active:scale-95 shrink-0 ${isBulkMode
-                  ? 'bg-blue-600 border-blue-600 text-white shadow-blue-500/20 shadow-md'
-                  : 'bg-white dark:bg-slate-800/90 border-slate-200/80 dark:border-white/10 hover:border-blue-500/40 text-slate-700 dark:text-slate-200'
+            {/* Bulk Actions Dropdown */}
+            <div className="relative shrink-0" ref={bulkMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsBulkMenuOpen((prev) => !prev)}
+                className={`flex items-center gap-2 px-3.5 py-2 border text-xs font-bold rounded-full transition-all shadow-md cursor-pointer active:scale-95 ${
+                  isBulkMode || isBulkMenuOpen
+                    ? 'bg-blue-600 border-blue-600 text-white shadow-blue-500/20'
+                    : 'bg-white dark:bg-slate-800/90 border-slate-200/80 dark:border-white/10 hover:border-blue-500/40 text-slate-700 dark:text-slate-200'
                 }`}
-            >
-              <FiLayers className={`text-sm ${isBulkMode ? 'text-white' : 'text-blue-500'}`} />
-              <span>Bulk Operations</span>
-              {selectedFirmIds.length > 0 && (
-                <span className="ml-1 px-1.5 py-0.2 bg-blue-700 text-white text-[10px] rounded-full font-bold">
-                  {selectedFirmIds.length}
-                </span>
-              )}
-            </button>
+              >
+                <FiLayers className={`text-sm ${isBulkMode || isBulkMenuOpen ? 'text-white' : 'text-blue-500'}`} />
+                <span>Bulk Actions</span>
+                {selectedFirmIds.length > 0 && (
+                  <span className="px-1.5 py-0.5 bg-blue-700 text-white text-[10px] rounded-full font-bold leading-none">
+                    {selectedFirmIds.length}
+                  </span>
+                )}
+                <FiChevronDown className={`text-xs transition-transform duration-200 ${isBulkMenuOpen ? 'rotate-180' : ''}`} />
+              </button>
 
-            {/* Bulk Upload Firms/Dealers Button */}
-            <button
-              type="button"
-              onClick={() => setIsBulkUploadModalOpen(true)}
-              title="Bulk upload dealers via sheet or batch entries"
-              className="flex items-center gap-2 px-3.5 py-2 bg-white dark:bg-slate-800/90 border border-slate-200/80 dark:border-white/10 hover:border-indigo-500/40 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-full transition-all shadow-md cursor-pointer active:scale-95 shrink-0"
-            >
-              <FiUploadCloud className="text-sm text-indigo-500" />
-              <span>Bulk Upload</span>
-            </button>
+              {isBulkMenuOpen && (
+                <div className="absolute left-0 mt-2 w-56 rounded-2xl bg-white/40 dark:bg-slate-900/25 backdrop-blur-md border border-slate-200/90 dark:border-white/10 shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsBulkMode((prev) => !prev);
+                      if (isBulkMode) setSelectedFirmIds([]);
+                      setIsBulkMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <FiLayers className="text-sm text-blue-500 shrink-0" />
+                      <span>{isBulkMode ? 'Exit Bulk Mode' : 'Bulk Operations'}</span>
+                    </span>
+                    {isBulkMode && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-600 dark:text-blue-400 text-[10px] font-bold">
+                        Active
+                      </span>
+                    )}
+                  </button>
 
-            {/* Download Bulk Template Button */}
-            <button
-              type="button"
-              onClick={handleDownloadBulkTemplate}
-              disabled={downloadingTemplate}
-              title="Download bulk firms import template"
-              className="flex items-center gap-2 px-3.5 py-2 bg-white dark:bg-slate-800/90 border border-slate-200/80 dark:border-white/10 hover:border-emerald-500/40 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-full transition-all shadow-md cursor-pointer active:scale-95 shrink-0 disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              {downloadingTemplate ? (
-                <FiLoader className="text-sm text-emerald-500 animate-spin" />
-              ) : (
-                <FiDownload className="text-sm text-emerald-500" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsBulkMenuOpen(false);
+                      setIsBulkUploadModalOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                  >
+                    <FiUploadCloud className="text-sm text-indigo-500 shrink-0" />
+                    <span>Bulk Upload</span>
+                  </button>
+
+                  <div className="my-1 border-t border-slate-200/70 dark:border-white/10" />
+
+                  <button
+                    type="button"
+                    disabled={downloadingTemplate}
+                    onClick={() => {
+                      setIsBulkMenuOpen(false);
+                      handleDownloadBulkTemplate();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {downloadingTemplate ? (
+                      <FiLoader className="text-sm text-emerald-500 animate-spin shrink-0" />
+                    ) : (
+                      <FiDownload className="text-sm text-emerald-500 shrink-0" />
+                    )}
+                    <span>{downloadingTemplate ? 'Downloading...' : 'Bulk Template'}</span>
+                  </button>
+                </div>
               )}
-              <span>{downloadingTemplate ? 'Downloading...' : 'Bulk Template'}</span>
-            </button>
+            </div>
           </div>
 
           {/* Right: Status Segmented Tabs + Filter Toggle + Reset */}
@@ -3763,6 +3812,26 @@ const Firms = () => {
         onDownloadTemplate={handleDownloadBulkTemplate}
         downloadingTemplate={downloadingTemplate}
         onSuccess={() => fetchFirms(true)}
+        onReviewUploaded={(uploadedIds = []) => {
+          setIsBulkUploadModalOpen(false);
+          handleTabChange('pending');
+          setIsBulkMode(true);
+          if (uploadedIds.length > 0) {
+            setSelectedFirmIds(uploadedIds);
+            setBulkReviewError('');
+            setBulkReviewForm({
+              approvalStatus: 'APPROVED',
+              rejectionReason: '',
+              creditDays: 30,
+              creditLimit: 500000,
+              cashDiscount: 2
+            });
+            setIsBulkReviewModalOpen(true);
+          } else {
+            setSelectedFirmIds([]);
+            toast.info('Showing Pending firms in Bulk Mode — select firms and click "Bulk Review" to review.');
+          }
+        }}
       />
 
       {/* Lightbox Document Preview Modal (Portal) */}

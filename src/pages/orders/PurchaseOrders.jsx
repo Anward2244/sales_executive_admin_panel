@@ -46,6 +46,7 @@ import {
   getPurchaseOrdersApi,
   createPurchaseOrderApi,
   getPurchaseOrderByIdApi,
+  getPurchaseOrderPdfApi,
   approvePurchaseOrderApi,
   rejectPurchaseOrderApi,
   dispatchPurchaseOrderApi,
@@ -261,6 +262,7 @@ const PurchaseOrders = () => {
 
   // Action Loading tracking
   const [actionLoadingId, setActionLoadingId] = useState(null);
+  const [downloadingPdfId, setDownloadingPdfId] = useState(null);
 
   // Create Order Modal (POST /purchase-orders)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -710,6 +712,82 @@ const PurchaseOrders = () => {
       toast.error(errMsg);
     } finally {
       setDispatchSubmitting(false);
+    }
+  };
+
+  // 7. Download Tally-style PO PDF (GET /purchase-orders/{id}/pdf)
+  const handleDownloadPoPdf = async (order) => {
+    const orderId = order?._id || order?.id;
+    if (!orderId || downloadingPdfId === orderId) return;
+
+    const poNum = order.poNumber || order.orderNumber || orderId;
+    const safePoNum = String(poNum).replace(/[^a-zA-Z0-9_-]/g, '_');
+
+    setDownloadingPdfId(orderId);
+    try {
+      const response = await getPurchaseOrderPdfApi(orderId);
+      const contentType = (response.headers?.['content-type'] || response.data?.type || '').toLowerCase();
+
+      if (contentType.includes('application/json') && response.data instanceof Blob) {
+        const text = await response.data.text();
+        const json = JSON.parse(text);
+        if (json?.success === false) {
+          throw new Error(json.message || 'Failed to generate Purchase Order PDF.');
+        }
+
+        const downloadUrl = json?.url || json?.pdfUrl || json?.data?.url || json?.data?.pdfUrl;
+        if (downloadUrl) {
+          const link = document.createElement('a');
+          link.href = downloadUrl;
+          link.download = `${safePoNum}.pdf`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          toast.success(`Purchase Order "${poNum}" PDF downloaded.`);
+          return;
+        }
+
+        throw new Error(json?.message || 'Unexpected PDF response format.');
+      }
+
+      const disposition = response.headers?.['content-disposition'] || '';
+      const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+      const plainMatch = disposition.match(/filename=["']?([^"';]+)["']?/i);
+      const filename = utf8Match?.[1]
+        ? decodeURIComponent(utf8Match[1].trim())
+        : plainMatch?.[1]
+          ? plainMatch[1].trim()
+          : `${safePoNum}.pdf`;
+
+      const blob = response.data instanceof Blob
+        ? response.data
+        : new Blob([response.data], { type: contentType || 'application/pdf' });
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+      toast.success(`Purchase Order "${poNum}" PDF downloaded.`);
+    } catch (err) {
+      console.error('Download PO PDF error:', err);
+      let message = err?.message || 'Failed to download Purchase Order PDF.';
+      if (err?.response?.data instanceof Blob) {
+        try {
+          const errText = await err.response.data.text();
+          const parsed = JSON.parse(errText);
+          if (parsed?.message) message = parsed.message;
+        } catch {
+          // ignore non-JSON blob errors
+        }
+      } else if (err?.response?.data?.message) {
+        message = err.response.data.message;
+      }
+      toast.error(message);
+    } finally {
+      setDownloadingPdfId(null);
     }
   };
 
@@ -1895,6 +1973,22 @@ const PurchaseOrders = () => {
                                   <span>Details</span>
                                 </button>
 
+                                {/* Tally-style PO PDF (GET /purchase-orders/{id}/pdf) */}
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadPoPdf(order)}
+                                  disabled={downloadingPdfId === order._id}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20 border border-indigo-200/60 dark:border-indigo-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
+                                  title="Download Tally-style Purchase Order PDF (GET /pdf)"
+                                >
+                                  {downloadingPdfId === order._id ? (
+                                    <FiLoader className="text-xs animate-spin" />
+                                  ) : (
+                                    <FiDownload size={12} />
+                                  )}
+                                  <span>PDF</span>
+                                </button>
+
                                 {/* Admin Status Transitions */}
                                 {isAdmin && isPending && (
                                   <>
@@ -2686,13 +2780,29 @@ const PurchaseOrders = () => {
 
                 {/* 3. Sticky Action Footer */}
                 <div className="shrink-0 p-4 sm:p-5 border-t border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-slate-950/80 backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={handleCloseDetailsDrawer}
-                    className="px-4 py-2.5 rounded-xl bg-slate-200/80 hover:bg-slate-300 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer transition-colors"
-                  >
-                    Close Drawer
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCloseDetailsDrawer}
+                      className="px-4 py-2.5 rounded-xl bg-slate-200/80 hover:bg-slate-300 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer transition-colors"
+                    >
+                      Close Drawer
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadPoPdf(selectedOrder)}
+                      disabled={downloadingPdfId === (selectedOrder._id || selectedOrder.id)}
+                      className="px-4 py-2.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-bold text-xs flex items-center gap-1.5 border border-indigo-500/20 cursor-pointer transition-colors disabled:opacity-50"
+                      title="Download Tally-style Purchase Order PDF"
+                    >
+                      {downloadingPdfId === (selectedOrder._id || selectedOrder.id) ? (
+                        <FiLoader className="text-xs animate-spin" />
+                      ) : (
+                        <FiDownload size={13} />
+                      )}
+                      <span>{downloadingPdfId === (selectedOrder._id || selectedOrder.id) ? 'Generating PDF...' : 'Download PDF'}</span>
+                    </button>
+                  </div>
 
                   {/* Workflow Buttons right in details */}
                   {isAdmin && (
