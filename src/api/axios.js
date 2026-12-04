@@ -857,12 +857,13 @@ export const getEmailRecipientsApi = async () => {
   }
 };
 
-export const updateEmailRecipientsApi = async (recipients = []) => {
+export const updateEmailRecipientsApi = async (recipients = [], cc = []) => {
+  const payload = { recipients, cc };
   try {
-    return await api.put('/emails/recipients', { recipients });
+    return await api.put('/emails/recipients', payload);
   } catch (err) {
     if (err.response?.status === 404) {
-      return await api.put('/v1/emails/recipients', { recipients });
+      return await api.put('/v1/emails/recipients', payload);
     }
     throw err;
   }

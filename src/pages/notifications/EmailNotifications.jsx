@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
   FiMail,
@@ -87,10 +88,14 @@ const EmailNotifications = () => {
 
   // Active Recipients State (GET & PUT /emails/recipients)
   const [activeRecipients, setActiveRecipients] = useState([]);
+  const [activeCc, setActiveCc] = useState([]);
   const [isRecipientsModalOpen, setIsRecipientsModalOpen] = useState(false);
   const [editableRecipients, setEditableRecipients] = useState([]);
+  const [editableCc, setEditableCc] = useState([]);
   const [newRecipientInput, setNewRecipientInput] = useState('');
+  const [newCcInput, setNewCcInput] = useState('');
   const [recipientInputError, setRecipientInputError] = useState('');
+  const [ccInputError, setCcInputError] = useState('');
   const [savingRecipients, setSavingRecipients] = useState(false);
 
   // Resend Email Modal (POST /emails/resend/{id})
@@ -252,8 +257,11 @@ const EmailNotifications = () => {
   const fetchActiveRecipients = useCallback(async () => {
     try {
       const res = await getEmailRecipientsApi();
-      const recs = res.data?.data?.recipients || res.data?.recipients || [];
+      const data = res.data?.data || res.data || {};
+      const recs = Array.isArray(data.recipients) ? data.recipients : [];
+      const ccList = Array.isArray(data.cc) ? data.cc : [];
       setActiveRecipients(recs);
+      setActiveCc(ccList);
     } catch (err) {
       console.error('Failed to fetch active recipients:', err);
     }
@@ -283,8 +291,11 @@ const EmailNotifications = () => {
       try {
         const res = await getEmailRecipientsApi();
         if (isCancelled) return;
-        const recs = res.data?.data?.recipients || res.data?.recipients || [];
+        const data = res.data?.data || res.data || {};
+        const recs = Array.isArray(data.recipients) ? data.recipients : [];
+        const ccList = Array.isArray(data.cc) ? data.cc : [];
         setActiveRecipients(recs);
+        setActiveCc(ccList);
       } catch (err) {
         console.error('Failed to fetch active recipients:', err);
       }
@@ -467,8 +478,11 @@ const EmailNotifications = () => {
   // Manage Recipients Handlers
   const handleOpenRecipientsModal = () => {
     setEditableRecipients([...activeRecipients]);
+    setEditableCc([...activeCc]);
     setNewRecipientInput('');
+    setNewCcInput('');
     setRecipientInputError('');
+    setCcInputError('');
     setIsRecipientsModalOpen(true);
   };
 
@@ -497,6 +511,31 @@ const EmailNotifications = () => {
     setEditableRecipients((prev) => prev.filter((em) => em !== emailToRemove));
   };
 
+  const handleAddCc = (e) => {
+    if (e) e.preventDefault();
+    const emailToAdd = newCcInput.trim().toLowerCase();
+    if (!emailToAdd) return;
+
+    const validation = validateEmail(emailToAdd);
+    if (!validation.isValid) {
+      setCcInputError(validation.error);
+      return;
+    }
+
+    if (editableCc.includes(emailToAdd)) {
+      setCcInputError('This email is already in the CC list.');
+      return;
+    }
+
+    setEditableCc((prev) => [...prev, emailToAdd]);
+    setNewCcInput('');
+    setCcInputError('');
+  };
+
+  const handleRemoveCc = (emailToRemove) => {
+    setEditableCc((prev) => prev.filter((em) => em !== emailToRemove));
+  };
+
   const handleSaveRecipients = async () => {
     if (editableRecipients.length === 0) {
       setRecipientInputError('At least one recipient email address is required.');
@@ -505,9 +544,12 @@ const EmailNotifications = () => {
 
     setSavingRecipients(true);
     try {
-      const res = await updateEmailRecipientsApi(editableRecipients);
-      const updated = res.data?.data?.recipients || res.data?.recipients || editableRecipients;
-      setActiveRecipients(updated);
+      const res = await updateEmailRecipientsApi(editableRecipients, editableCc);
+      const data = res.data?.data || res.data || {};
+      const updatedRecipients = Array.isArray(data.recipients) ? data.recipients : editableRecipients;
+      const updatedCc = Array.isArray(data.cc) ? data.cc : editableCc;
+      setActiveRecipients(updatedRecipients);
+      setActiveCc(updatedCc);
       setIsRecipientsModalOpen(false);
       toast.success('PO notification recipients updated successfully!');
     } catch (err) {
@@ -643,6 +685,25 @@ const EmailNotifications = () => {
 
   const handleDownloadPreviewPdf = async () => {
     if (downloadingPreviewPdf) return;
+    const previewWindow = window.open('', '_blank');
+    if (previewWindow) {
+      previewWindow.opener = null;
+    }
+
+    const openUrlInTab = (targetUrl) => {
+      if (previewWindow && !previewWindow.closed) {
+        previewWindow.location.href = targetUrl;
+      } else {
+        const link = document.createElement('a');
+        link.href = targetUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }
+    };
+
     setDownloadingPreviewPdf(true);
     try {
       const response = await getEmailPreviewPdfApi();
@@ -654,44 +715,30 @@ const EmailNotifications = () => {
         if (json?.success === false) {
           throw new Error(json.message || 'Failed to generate preview PDF.');
         }
-        const downloadUrl = json?.url || json?.pdfUrl || json?.data?.url || json?.data?.pdfUrl;
-        if (downloadUrl) {
-          const link = document.createElement('a');
-          link.href = downloadUrl;
-          link.download = 'PO-2026-PREVIEW.pdf';
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
-          toast.success('Sample PO PDF downloaded.');
+        const pdfUrl = json?.url || json?.pdfUrl || json?.data?.url || json?.data?.pdfUrl;
+        if (pdfUrl) {
+          openUrlInTab(pdfUrl);
+          toast.success('Opened Sample PO PDF preview.');
           return;
         }
         throw new Error(json?.message || 'Unexpected preview PDF response format.');
       }
 
-      const disposition = response.headers?.['content-disposition'] || '';
-      const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
-      const plainMatch = disposition.match(/filename=["']?([^"';]+)["']?/i);
-      const filename = utf8Match?.[1]
-        ? decodeURIComponent(utf8Match[1].trim())
-        : plainMatch?.[1]
-          ? plainMatch[1].trim()
-          : 'PO-2026-PREVIEW.pdf';
-
-      const blob = response.data instanceof Blob
-        ? response.data
-        : new Blob([response.data], { type: contentType || 'application/pdf' });
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-      toast.success('Sample PO PDF downloaded.');
+      const pdfBlob = response.data instanceof Blob
+        ? (response.data.type === 'application/pdf'
+          ? response.data
+          : new Blob([response.data], { type: 'application/pdf' }))
+        : new Blob([response.data], { type: 'application/pdf' });
+      const blobUrl = URL.createObjectURL(pdfBlob);
+      openUrlInTab(blobUrl);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+      toast.success('Opened Sample PO PDF preview.');
     } catch (err) {
-      console.error('Download preview PDF error:', err);
-      let message = err?.message || 'Failed to download preview PDF.';
+      if (previewWindow && !previewWindow.closed) {
+        previewWindow.close();
+      }
+      console.error('Preview PDF error:', err);
+      let message = err?.message || 'Failed to open preview PDF.';
       if (err?.response?.data instanceof Blob) {
         try {
           const errText = await err.response.data.text();
@@ -814,7 +861,10 @@ const EmailNotifications = () => {
               className="inline-flex items-center gap-1.5 px-3 py-2 bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10 hover:border-blue-500/40 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 transition-all cursor-pointer shadow-xs"
             >
               <FiUsers className="text-xs text-blue-500" />
-              <span>PO Recipients ({activeRecipients.length})</span>
+              <span>
+                PO Recipients ({activeRecipients.length}
+                {activeCc.length > 0 ? ` + ${activeCc.length} CC` : ''})
+              </span>
             </button>
           </div>
         }
@@ -1495,137 +1545,212 @@ const EmailNotifications = () => {
       )}
 
       {/* ================= MANAGE RECIPIENTS MODAL ================= */}
-      {isRecipientsModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 dark:bg-slate-950/50 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="relative w-full max-w-md bg-white/40 dark:bg-slate-950/25 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
-            {/* Header */}
-            <div className="p-5 sm:p-6 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0 bg-gradient-to-r from-blue-600/60 via-indigo-600/50 to-purple-600/50">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-2xl bg-blue-600 text-white shadow-md shadow-blue-500/20 shrink-0">
-                  <FiUsers size={20} />
+      {isRecipientsModalOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 dark:bg-slate-950/50 backdrop-blur-md animate-in fade-in duration-200">
+            <div className="relative w-full max-w-lg max-h-[90vh] bg-white/60 dark:bg-slate-950/25 backdrop-blur-2xl rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
+              {/* Header */}
+              <div className="p-5 sm:p-6 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0 bg-gradient-to-r from-blue-600/80 via-indigo-600/70 to-purple-600/70">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-2xl bg-blue-600 text-white shadow-md shadow-blue-500/20 shrink-0">
+                    <FiUsers size={20} />
+                  </div>
+                  <div>
+                    <h3 className="text-base sm:text-lg font-bold text-white">Active PO Recipients</h3>
+                    <p className="text-[11px] text-blue-100 dark:text-blue-200 mt-0.5">Automated dispatch & CC list</p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-base sm:text-lg font-bold text-white">Active PO Recipients</h3>
-                  <p className="text-[11px] text-blue-100 dark:text-blue-200 mt-0.5">Automated dispatch list</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsRecipientsModalOpen(false)}
-                className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-xl transition-colors cursor-pointer"
-              >
-                <FiX size={18} />
-              </button>
-            </div>
-
-            <div className="p-5 sm:p-6 space-y-4">
-              {recipientInputError && (
-                <div className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2">
-                  <FiAlertCircle className="text-sm shrink-0" />
-                  <span>{recipientInputError}</span>
-                </div>
-              )}
-
-            <form onSubmit={handleAddRecipient} className="flex gap-2 text-xs">
-              <input
-                type="email"
-                placeholder="Enter recipient email (e.g. accounts@whatnotsales.in)..."
-                value={newRecipientInput}
-                onChange={(e) => {
-                  setNewRecipientInput(e.target.value);
-                  if (recipientInputError) setRecipientInputError('');
-                }}
-                className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 text-xs font-medium text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 shadow-md shadow-blue-500/25"
-              >
-                <FiPlus size={15} />
-                <span>Add</span>
-              </button>
-            </form>
-
-            <div className="space-y-1.5 text-xs">
-              <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1">
-                <span>Configured List ({editableRecipients.length})</span>
-              </div>
-
-              <div className="p-2 rounded-2xl bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 max-h-56 overflow-y-auto space-y-1.5 custom-scrollbar">
-                {editableRecipients.length === 0 ? (
-                  <p className="text-[11px] text-slate-400 text-center py-6">
-                    No recipients configured. Add at least one email address above.
-                  </p>
-                ) : (
-                  editableRecipients.map((email, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between px-3 py-2 rounded-xl bg-white dark:bg-white/10 border border-slate-200/60 dark:border-white/10 text-xs hover:border-slate-300 dark:hover:border-white/20 transition-colors"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-5 h-5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[10px] font-bold flex items-center justify-center shrink-0">
-                          {idx + 1}
-                        </span>
-                        <span className="font-mono text-slate-800 dark:text-white truncate">
-                          {email}
-                        </span>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveRecipient(email)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors cursor-pointer"
-                        title="Remove recipient"
-                      >
-                        <FiTrash2 size={13} />
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between pt-3 border-t border-slate-200/80 dark:border-white/10">
-              <button
-                type="button"
-                onClick={() => setEditableRecipients([...activeRecipients])}
-                className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-white cursor-pointer font-medium"
-              >
-                Reset
-              </button>
-
-              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setIsRecipientsModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 rounded-xl font-bold transition-all cursor-pointer text-xs"
+                  className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-xl transition-colors cursor-pointer"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={savingRecipients}
-                  onClick={handleSaveRecipients}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold transition-all shadow-md shadow-blue-500/25 flex items-center gap-2 cursor-pointer disabled:opacity-50 text-xs"
-                >
-                  {savingRecipients ? (
-                    <>
-                      <FiLoader className="animate-spin text-sm" />
-                      <span>Saving...</span>
-                    </>
-                  ) : (
-                    <>
-                      <FiCheck size={14} />
-                      <span>Save Recipients</span>
-                    </>
-                  )}
+                  <FiX size={18} />
                 </button>
               </div>
+
+              <div className="p-5 sm:p-6 space-y-5 overflow-y-auto custom-scrollbar">
+                {recipientInputError && (
+                  <div className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                    <FiAlertCircle className="text-sm shrink-0" />
+                    <span>{recipientInputError}</span>
+                  </div>
+                )}
+
+                {/* Primary Recipients (To) */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider px-1">
+                    <span>Primary Recipients — To ({editableRecipients.length})</span>
+                  </div>
+
+                  <form onSubmit={handleAddRecipient} className="flex gap-2 text-xs">
+                    <input
+                      type="email"
+                      placeholder="Enter recipient email (e.g. billing@whatnot.in)..."
+                      value={newRecipientInput}
+                      onChange={(e) => {
+                        setNewRecipientInput(e.target.value);
+                        if (recipientInputError) setRecipientInputError('');
+                      }}
+                      className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 text-xs font-medium text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                    />
+                    <button
+                      type="submit"
+                      className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 shadow-md shadow-blue-500/25"
+                    >
+                      <FiPlus size={15} />
+                      <span>Add</span>
+                    </button>
+                  </form>
+
+                  <div className="p-2 rounded-2xl bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 max-h-40 overflow-y-auto space-y-1.5 custom-scrollbar">
+                    {editableRecipients.length === 0 ? (
+                      <p className="text-[11px] text-slate-400 text-center py-4">
+                        No primary recipients configured. Add at least one email address above.
+                      </p>
+                    ) : (
+                      editableRecipients.map((email, idx) => (
+                        <div
+                          key={email}
+                          className="flex items-center justify-between px-3 py-2 rounded-xl bg-white dark:bg-white/10 border border-slate-200/60 dark:border-white/10 text-xs hover:border-slate-300 dark:hover:border-white/20 transition-colors"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-5 h-5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[10px] font-bold flex items-center justify-center shrink-0">
+                              {idx + 1}
+                            </span>
+                            <span className="font-mono text-slate-800 dark:text-white truncate">
+                              {email}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveRecipient(email)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors cursor-pointer"
+                            title="Remove recipient"
+                          >
+                            <FiTrash2 size={13} />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {/* CC Recipients */}
+                <div className="space-y-2.5 pt-2 border-t border-slate-200/70 dark:border-white/10">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider px-1">
+                    <span>CC Recipients ({editableCc.length})</span>
+                  </div>
+
+                  {ccInputError && (
+                    <div className="p-2.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                      <FiAlertCircle className="text-sm shrink-0" />
+                      <span>{ccInputError}</span>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleAddCc} className="flex gap-2 text-xs">
+                    <input
+                      type="email"
+                      placeholder="Enter CC email (e.g. ops@whatnot.in)..."
+                      value={newCcInput}
+                      onChange={(e) => {
+                        setNewCcInput(e.target.value);
+                        if (ccInputError) setCcInputError('');
+                      }}
+                      className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 text-xs font-medium text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                    />
+                    <button
+                      type="submit"
+                      className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 shadow-md shadow-indigo-500/25"
+                    >
+                      <FiPlus size={15} />
+                      <span>Add CC</span>
+                    </button>
+                  </form>
+
+                  <div className="p-2 rounded-2xl bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 max-h-48 overflow-y-auto space-y-1.5 custom-scrollbar">
+                    {editableCc.length === 0 ? (
+                      <p className="text-[11px] text-slate-400 text-center py-4">
+                        No CC recipients configured.
+                      </p>
+                    ) : (
+                      editableCc.map((email, idx) => (
+                        <div
+                          key={email}
+                          className="flex items-center justify-between px-3 py-2 rounded-xl bg-white dark:bg-white/10 border border-slate-200/60 dark:border-white/10 text-xs hover:border-slate-300 dark:hover:border-white/20 transition-colors"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-5 h-5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 text-[10px] font-bold flex items-center justify-center shrink-0">
+                              {idx + 1}
+                            </span>
+                            <span className="font-mono text-slate-800 dark:text-white truncate">
+                              {email}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCc(email)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors cursor-pointer"
+                            title="Remove CC recipient"
+                          >
+                            <FiTrash2 size={13} />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-3 border-t border-slate-200/80 dark:border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditableRecipients([...activeRecipients]);
+                      setEditableCc([...activeCc]);
+                      setRecipientInputError('');
+                      setCcInputError('');
+                    }}
+                    className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-white cursor-pointer font-medium"
+                  >
+                    Reset
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsRecipientsModalOpen(false)}
+                      className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 rounded-xl font-bold transition-all cursor-pointer text-xs"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingRecipients}
+                      onClick={handleSaveRecipients}
+                      className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold transition-all shadow-md shadow-blue-500/25 flex items-center gap-2 cursor-pointer disabled:opacity-50 text-xs"
+                    >
+                      {savingRecipients ? (
+                        <>
+                          <FiLoader className="animate-spin text-sm" />
+                          <span>Saving...</span>
+                        </>
+                      ) : (
+                        <>
+                          <FiCheck size={14} />
+                          <span>Save Recipients</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* ================= RESEND EMAIL MODAL ================= */}
       {resendTarget && (
@@ -1801,9 +1926,10 @@ const EmailNotifications = () => {
           EMAIL TEMPLATE PREVIEW & TEST SEND MODAL
           GET /emails/preview/html | GET /emails/preview/pdf | POST /emails/preview/test-send
          ========================================================================= */}
-      {isPreviewModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-md animate-fade-in">
-          <div className="relative w-full max-w-6xl h-[88vh] bg-white/95 dark:bg-slate-950/90 backdrop-blur-2xl border border-slate-200/80 dark:border-white/10 rounded-3xl shadow-2xl overflow-hidden flex flex-col">
+      {isPreviewModalOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 dark:bg-slate-950/60 backdrop-blur-md animate-fade-in">
+          <div className="relative w-full max-w-6xl h-[88vh] bg-white/50 dark:bg-slate-950/25 border border-slate-200/80 dark:border-white/10 rounded-3xl shadow-2xl overflow-hidden flex flex-col">
             {/* Header */}
             <div className="px-5 py-4 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-3 bg-gradient-to-r from-indigo-600/80 via-blue-600/75 to-cyan-600/70 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
@@ -1836,14 +1962,14 @@ const EmailNotifications = () => {
                   onClick={handleDownloadPreviewPdf}
                   disabled={downloadingPreviewPdf}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition-all cursor-pointer shadow-sm disabled:opacity-50"
-                  title="Download Sample Tally-style PO PDF (GET /emails/preview/pdf)"
+                  title="Preview Sample Tally-style PO PDF in New Tab (GET /emails/preview/pdf)"
                 >
                   {downloadingPreviewPdf ? (
                     <FiLoader className="w-3.5 h-3.5 animate-spin" />
                   ) : (
-                    <FiDownload className="w-3.5 h-3.5" />
+                    <FiExternalLink className="w-3.5 h-3.5" />
                   )}
-                  <span>{downloadingPreviewPdf ? 'Downloading...' : 'Sample PDF'}</span>
+                  <span>{downloadingPreviewPdf ? 'Opening...' : 'Sample PDF'}</span>
                 </button>
                 <button
                   type="button"
@@ -1859,7 +1985,7 @@ const EmailNotifications = () => {
             {/* Body: Split View (HTML Preview Left + Test Send Form Right) */}
             <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
               {/* Left: HTML Preview Pane */}
-              <div className="lg:col-span-8 flex flex-col min-h-0 bg-slate-100 dark:bg-slate-900/70 border-b lg:border-b-0 lg:border-r border-slate-200/80 dark:border-white/10">
+              <div className="lg:col-span-8 flex flex-col min-h-0 bg-white/40 dark:bg-slate-900/50 border-b lg:border-b-0 lg:border-r border-slate-200/80 dark:border-white/10">
                 <div className="px-4 py-2.5 border-b border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-slate-900/80 flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
                     <FiEye className="text-indigo-500" />
@@ -1902,7 +2028,7 @@ const EmailNotifications = () => {
               </div>
 
               {/* Right: Test Send Form */}
-              <div className="lg:col-span-4 flex flex-col min-h-0 bg-white dark:bg-slate-950/60 overflow-y-auto custom-scrollbar p-5">
+              <div className="lg:col-span-4 flex flex-col min-h-0 bg-white/40 dark:bg-slate-950/60 overflow-y-auto custom-scrollbar p-5">
                 <div className="mb-4">
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <FiSend className="text-blue-500" />
@@ -2048,7 +2174,8 @@ const EmailNotifications = () => {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

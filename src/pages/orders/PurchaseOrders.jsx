@@ -715,13 +715,30 @@ const PurchaseOrders = () => {
     }
   };
 
-  // 7. Download Tally-style PO PDF (GET /purchase-orders/{id}/pdf)
+  // 7. Preview Tally-style PO PDF in New Tab (GET /purchase-orders/{id}/pdf)
   const handleDownloadPoPdf = async (order) => {
     const orderId = order?._id || order?.id;
     if (!orderId || downloadingPdfId === orderId) return;
 
     const poNum = order.poNumber || order.orderNumber || orderId;
-    const safePoNum = String(poNum).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const previewWindow = window.open('', '_blank');
+    if (previewWindow) {
+      previewWindow.opener = null;
+    }
+
+    const openUrlInTab = (targetUrl) => {
+      if (previewWindow && !previewWindow.closed) {
+        previewWindow.location.href = targetUrl;
+      } else {
+        const link = document.createElement('a');
+        link.href = targetUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }
+    };
 
     setDownloadingPdfId(orderId);
     try {
@@ -735,45 +752,31 @@ const PurchaseOrders = () => {
           throw new Error(json.message || 'Failed to generate Purchase Order PDF.');
         }
 
-        const downloadUrl = json?.url || json?.pdfUrl || json?.data?.url || json?.data?.pdfUrl;
-        if (downloadUrl) {
-          const link = document.createElement('a');
-          link.href = downloadUrl;
-          link.download = `${safePoNum}.pdf`;
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
-          toast.success(`Purchase Order "${poNum}" PDF downloaded.`);
+        const pdfUrl = json?.url || json?.pdfUrl || json?.data?.url || json?.data?.pdfUrl;
+        if (pdfUrl) {
+          openUrlInTab(pdfUrl);
+          toast.success(`Opened Purchase Order "${poNum}" PDF preview.`);
           return;
         }
 
         throw new Error(json?.message || 'Unexpected PDF response format.');
       }
 
-      const disposition = response.headers?.['content-disposition'] || '';
-      const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
-      const plainMatch = disposition.match(/filename=["']?([^"';]+)["']?/i);
-      const filename = utf8Match?.[1]
-        ? decodeURIComponent(utf8Match[1].trim())
-        : plainMatch?.[1]
-          ? plainMatch[1].trim()
-          : `${safePoNum}.pdf`;
-
-      const blob = response.data instanceof Blob
-        ? response.data
-        : new Blob([response.data], { type: contentType || 'application/pdf' });
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-      toast.success(`Purchase Order "${poNum}" PDF downloaded.`);
+      const pdfBlob = response.data instanceof Blob
+        ? (response.data.type === 'application/pdf'
+          ? response.data
+          : new Blob([response.data], { type: 'application/pdf' }))
+        : new Blob([response.data], { type: 'application/pdf' });
+      const blobUrl = URL.createObjectURL(pdfBlob);
+      openUrlInTab(blobUrl);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+      toast.success(`Opened Purchase Order "${poNum}" PDF preview.`);
     } catch (err) {
-      console.error('Download PO PDF error:', err);
-      let message = err?.message || 'Failed to download Purchase Order PDF.';
+      if (previewWindow && !previewWindow.closed) {
+        previewWindow.close();
+      }
+      console.error('Preview PO PDF error:', err);
+      let message = err?.message || 'Failed to open Purchase Order PDF.';
       if (err?.response?.data instanceof Blob) {
         try {
           const errText = await err.response.data.text();
@@ -1979,12 +1982,12 @@ const PurchaseOrders = () => {
                                   onClick={() => handleDownloadPoPdf(order)}
                                   disabled={downloadingPdfId === order._id}
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20 border border-indigo-200/60 dark:border-indigo-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
-                                  title="Download Tally-style Purchase Order PDF (GET /pdf)"
+                                  title="Preview Tally-style Purchase Order PDF in New Tab (GET /pdf)"
                                 >
                                   {downloadingPdfId === order._id ? (
                                     <FiLoader className="text-xs animate-spin" />
                                   ) : (
-                                    <FiDownload size={12} />
+                                    <FiFileText size={12} />
                                   )}
                                   <span>PDF</span>
                                 </button>
@@ -2793,14 +2796,14 @@ const PurchaseOrders = () => {
                       onClick={() => handleDownloadPoPdf(selectedOrder)}
                       disabled={downloadingPdfId === (selectedOrder._id || selectedOrder.id)}
                       className="px-4 py-2.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-bold text-xs flex items-center gap-1.5 border border-indigo-500/20 cursor-pointer transition-colors disabled:opacity-50"
-                      title="Download Tally-style Purchase Order PDF"
+                      title="Preview Tally-style Purchase Order PDF in New Tab"
                     >
                       {downloadingPdfId === (selectedOrder._id || selectedOrder.id) ? (
                         <FiLoader className="text-xs animate-spin" />
                       ) : (
-                        <FiDownload size={13} />
+                        <FiFileText size={13} />
                       )}
-                      <span>{downloadingPdfId === (selectedOrder._id || selectedOrder.id) ? 'Generating PDF...' : 'Download PDF'}</span>
+                      <span>{downloadingPdfId === (selectedOrder._id || selectedOrder.id) ? 'Opening PDF...' : 'Preview PDF'}</span>
                     </button>
                   </div>
 
