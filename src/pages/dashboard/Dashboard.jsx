@@ -183,6 +183,7 @@ const Dashboard = () => {
 
   // Chart 1 controls - Mixed Chart series toggles & range
   const [visibleSeries, setVisibleSeries] = useState({ revenue: true, orders: true });
+  const [hoveredPipelineStatus, setHoveredPipelineStatus] = useState(null);
   const [trendRange, setTrendRange] = useState('1w'); // '1w' | '1m' | '1y' | 'custom'
   const [trendOffset, setTrendOffset] = useState(0); // 0 = current period, -1 = 1 period ago (e.g., last week/month/year)
   const [trendStartDate, setTrendStartDate] = useState(() => {
@@ -1260,7 +1261,7 @@ const Dashboard = () => {
             onClick={() => {
               if (card.path) navigate(card.path);
             }}
-            className={`group relative overflow-hidden bg-white/80 dark:bg-slate-900/60 backdrop-blur-xl p-5 rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-xs transition-all duration-300 flex flex-col justify-between ${card.path ? `cursor-pointer hover:-translate-y-1 hover:shadow-xl ${card.hoverBorder}` : ''
+            className={`group relative overflow-hidden bg-white/85 dark:bg-slate-900/60 backdrop-blur-xl p-5 rounded-2xl border border-slate-200/90 dark:border-white/10 shadow-sm shadow-slate-900/[0.03] transition-all duration-300 flex flex-col justify-between ${card.path ? `cursor-pointer hover:-translate-y-1 hover:shadow-xl ${card.hoverBorder}` : ''
               }`}
           >
             {/* Ambient Background Glow */}
@@ -1285,7 +1286,7 @@ const Dashboard = () => {
                 <p className="kpi-card-title text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate" title={card.title}>
                   {card.title}
                 </p>
-                <div className="kpi-card-value text-lg sm:text-xl xl:text-lg 2xl:text-2xl font-black text-slate-900 dark:text-white mt-1 tracking-tight truncate font-mono" title={card.rawValue || card.value}>
+                <div className="kpi-card-value text-lg sm:text-xl xl:text-lg 2xl:text-2xl font-black text-slate-900 dark:text-white mt-1 tracking-tight truncate font-mono tabular-nums" title={card.rawValue || card.value}>
                   {loading ? <SkeletonPulse className="h-7 w-28 my-1 inline-block" /> : card.value}
                 </div>
                 <p className="kpi-card-subtitle text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 truncate">
@@ -1307,7 +1308,7 @@ const Dashboard = () => {
       {/* 2. Performance Analytics & Order Pipeline Velocity */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Chart 1: Revenue & Orders Mixed Combo Chart */}
-        <div className="lg:col-span-7 xl:col-span-8 bg-white/60 dark:bg-slate-900/60 rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-xl p-6 relative overflow-hidden flex flex-col justify-between">
+        <div className="lg:col-span-7 xl:col-span-8 bg-white/75 dark:bg-slate-900/60 rounded-3xl border border-slate-200/90 dark:border-white/10 shadow-xl shadow-slate-900/[0.04] p-6 relative overflow-hidden flex flex-col justify-between">
           <div className="absolute -top-12 -right-12 w-48 h-48 bg-emerald-500/10 dark:bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
 
           <div>
@@ -1422,8 +1423,43 @@ const Dashboard = () => {
               </div>
             )}
 
+            {/* Interactive Series Legend Bar */}
+            <div className="flex items-center justify-between gap-3 pt-3 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => toggleSeries('revenue')}
+                  className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+                    visibleSeries.revenue
+                      ? 'bg-emerald-50/90 dark:bg-emerald-500/10 border-emerald-200/80 dark:border-emerald-500/25 text-emerald-700 dark:text-emerald-300 shadow-2xs'
+                      : 'bg-slate-100/70 dark:bg-white/5 border-slate-200/60 dark:border-white/10 text-slate-400 dark:text-slate-500 opacity-70 hover:opacity-100'
+                  }`}
+                  title="Toggle Revenue series"
+                >
+                  <span className={`w-2.5 h-2.5 rounded-full transition-colors ${visibleSeries.revenue ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                  <span>Revenue (₹)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleSeries('orders')}
+                  className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+                    visibleSeries.orders
+                      ? 'bg-blue-50/90 dark:bg-blue-500/10 border-blue-200/80 dark:border-blue-500/25 text-blue-700 dark:text-blue-300 shadow-2xs'
+                      : 'bg-slate-100/70 dark:bg-white/5 border-slate-200/60 dark:border-white/10 text-slate-400 dark:text-slate-500 opacity-70 hover:opacity-100'
+                  }`}
+                  title="Toggle Orders series"
+                >
+                  <span className={`w-2.5 h-2.5 rounded-sm transition-colors ${visibleSeries.orders ? 'bg-blue-500' : 'bg-slate-400'}`} />
+                  <span>Orders</span>
+                </button>
+              </div>
+              <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 hidden sm:inline">
+                Click legend to toggle series
+              </span>
+            </div>
+
             {/* Chart Canvas with Floating Side Navigation Chevrons */}
-            <div className="pt-4 px-5 min-h-[320px] relative group/chart">
+            <div className="pt-2 px-5 min-h-[320px] relative group/chart">
               {/* Floating Left Arrow on Chart Edge */}
               <button
                 type="button"
@@ -1463,27 +1499,27 @@ const Dashboard = () => {
 
           {/* Comprehensive 4-Metric Quick Stat Highlights Footer */}
           <div className="pt-4 mt-2 border-t border-slate-200/80 dark:border-white/10 grid grid-cols-2 sm:grid-cols-4 gap-2 text-center sm:text-left">
-            <div className="px-3 py-2 rounded-xl bg-slate-50/80 dark:bg-white/2 border border-slate-200/60 dark:border-white/5">
+            <div className="px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/2 border border-slate-200/70 dark:border-white/5">
               <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block truncate">Period Revenue</span>
-              <span className="text-sm sm:text-base font-black text-emerald-600 dark:text-emerald-400 font-mono">
+              <span className="text-sm sm:text-base font-black text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
                 ₹{trendSummary.totalRev.toLocaleString('en-IN')}
               </span>
             </div>
-            <div className="px-3 py-2 rounded-xl bg-slate-50/80 dark:bg-white/2 border border-slate-200/60 dark:border-white/5">
+            <div className="px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/2 border border-slate-200/70 dark:border-white/5">
               <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block truncate">Total Orders</span>
-              <span className="text-sm sm:text-base font-black text-blue-600 dark:text-blue-400 font-mono">
+              <span className="text-sm sm:text-base font-black text-blue-600 dark:text-blue-400 font-mono tabular-nums">
                 {trendSummary.totalOrd} Orders
               </span>
             </div>
-            <div className="px-3 py-2 rounded-xl bg-slate-50/80 dark:bg-white/2 border border-slate-200/60 dark:border-white/5">
+            <div className="px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/2 border border-slate-200/70 dark:border-white/5">
               <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block truncate">Avg Order Value</span>
-              <span className="text-sm sm:text-base font-black text-slate-900 dark:text-white font-mono">
+              <span className="text-sm sm:text-base font-black text-slate-900 dark:text-white font-mono tabular-nums">
                 ₹{trendSummary.avgOrderValue.toLocaleString('en-IN')}
               </span>
             </div>
-            <div className="px-3 py-2 rounded-xl bg-slate-50/80 dark:bg-white/2 border border-slate-200/60 dark:border-white/5">
+            <div className="px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/2 border border-slate-200/70 dark:border-white/5">
               <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block truncate">Peak Day Revenue</span>
-              <span className="text-sm sm:text-base font-black text-slate-900 dark:text-white font-mono">
+              <span className="text-sm sm:text-base font-black text-slate-900 dark:text-white font-mono tabular-nums">
                 ₹{trendSummary.peakRev.toLocaleString('en-IN')}
               </span>
             </div>
@@ -1491,7 +1527,7 @@ const Dashboard = () => {
         </div>
 
         {/* Chart 2: Order Lifecycle & Pipeline Breakdown (Donut) */}
-        <div className="lg:col-span-5 xl:col-span-4 bg-white/60 dark:bg-slate-900/60 rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-xl p-6 relative overflow-hidden flex flex-col">
+        <div className="lg:col-span-5 xl:col-span-4 bg-white/75 dark:bg-slate-900/60 rounded-3xl border border-slate-200/90 dark:border-white/10 shadow-xl shadow-slate-900/[0.04] p-6 relative overflow-hidden flex flex-col">
           <div className="absolute -top-12 -right-12 w-48 h-48 bg-amber-500/10 dark:bg-amber-500/5 rounded-full blur-3xl pointer-events-none" />
 
           {/* Header */}
@@ -1530,6 +1566,8 @@ const Dashboard = () => {
                   totalCount={totalStatusCount}
                   height={240}
                   isDark={isDark}
+                  activeStatusKey={hoveredPipelineStatus}
+                  onStatusHover={setHoveredPipelineStatus}
                 />
               </div>
             )}
@@ -1542,6 +1580,7 @@ const Dashboard = () => {
                 key: 'PENDING',
                 label: 'Pending',
                 badgeBg: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20',
+                activeBorder: 'border-amber-400/80 dark:border-amber-500/50 ring-2 ring-amber-500/15',
                 dotColor: 'bg-amber-500',
                 barColor: 'bg-amber-500',
                 count: statusBreakdown.PENDING?.count || 0,
@@ -1551,6 +1590,7 @@ const Dashboard = () => {
                 key: 'APPROVED',
                 label: 'Approved',
                 badgeBg: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20',
+                activeBorder: 'border-blue-400/80 dark:border-blue-500/50 ring-2 ring-blue-500/15',
                 dotColor: 'bg-blue-500',
                 barColor: 'bg-blue-500',
                 count: statusBreakdown.APPROVED?.count || 0,
@@ -1560,6 +1600,7 @@ const Dashboard = () => {
                 key: 'DISPATCHED',
                 label: 'Dispatched',
                 badgeBg: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
+                activeBorder: 'border-emerald-400/80 dark:border-emerald-500/50 ring-2 ring-emerald-500/15',
                 dotColor: 'bg-emerald-500',
                 barColor: 'bg-emerald-500',
                 count: statusBreakdown.DISPATCHED?.count || 0,
@@ -1569,6 +1610,7 @@ const Dashboard = () => {
                 key: 'REJECTED',
                 label: 'Rejected',
                 badgeBg: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
+                activeBorder: 'border-rose-400/80 dark:border-rose-500/50 ring-2 ring-rose-500/15',
                 dotColor: 'bg-rose-500',
                 barColor: 'bg-rose-500',
                 count: statusBreakdown.REJECTED?.count || 0,
@@ -1576,25 +1618,38 @@ const Dashboard = () => {
               }
             ].map((st) => {
               const pct = totalStatusCount > 0 ? Math.round((st.count / totalStatusCount) * 100) : 0;
+              const isHighlighted = hoveredPipelineStatus === st.key;
               return (
-                <div
+                <button
                   key={st.key}
-                  className="p-2 sm:p-2.5 rounded-xl bg-slate-50/80 dark:bg-white/2 border border-slate-200/60 dark:border-white/5 hover:border-slate-300 dark:hover:border-white/10 transition-all flex flex-col justify-between gap-1"
+                  type="button"
+                  onMouseEnter={() => setHoveredPipelineStatus(st.key)}
+                  onMouseLeave={() => setHoveredPipelineStatus(null)}
+                  onClick={() => navigate('/purchase-orders')}
+                  title={`View ${st.label} Purchase Orders`}
+                  className={`group/st text-left p-2 sm:p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/2 border transition-all duration-200 flex flex-col justify-between gap-1 cursor-pointer ${
+                    isHighlighted
+                      ? `${st.activeBorder} -translate-y-0.5 shadow-md bg-white dark:bg-slate-800/70`
+                      : 'border-slate-200/70 dark:border-white/5 hover:border-slate-300 dark:hover:border-white/15'
+                  }`}
                 >
-                  <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center justify-between text-xs w-full">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className={`w-2 h-2 rounded-full shrink-0 ${st.dotColor}`} />
+                      <span className={`w-2 h-2 rounded-full shrink-0 transition-transform ${isHighlighted ? 'scale-125' : ''} ${st.dotColor}`} />
                       <span className="font-semibold text-slate-800 dark:text-slate-200 truncate text-[11px] sm:text-xs">{st.label}</span>
                     </div>
-                    <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-slate-200/60 dark:bg-white/10 text-slate-700 dark:text-slate-300 shrink-0">
-                      {st.count}
-                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <FiArrowUpRight className={`text-[11px] text-slate-400 transition-all ${isHighlighted ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-1 group-hover/st:opacity-100 group-hover/st:translate-x-0'}`} />
+                      <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-slate-200/70 dark:bg-white/10 text-slate-700 dark:text-slate-300 tabular-nums">
+                        {st.count}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-baseline justify-between gap-1 text-[11px]">
-                    <span className="font-bold text-slate-900 dark:text-white font-mono truncate text-xs" title={`₹${Number(st.value).toLocaleString('en-IN')}`}>
+                  <div className="flex items-baseline justify-between gap-1 text-[11px] w-full">
+                    <span className="font-bold text-slate-900 dark:text-white font-mono tabular-nums truncate text-xs" title={`₹${Number(st.value).toLocaleString('en-IN')}`}>
                       {formatCompactINR(st.value)}
                     </span>
-                    <span className="text-[10px] text-slate-400 font-medium shrink-0">({pct}%)</span>
+                    <span className="text-[10px] text-slate-400 font-medium tabular-nums shrink-0">({pct}%)</span>
                   </div>
                   {/* Progress bar */}
                   <div className="w-full bg-slate-200/60 dark:bg-white/10 h-1.5 rounded-full overflow-hidden">
@@ -1603,7 +1658,7 @@ const Dashboard = () => {
                       style={{ width: `${pct}%` }}
                     />
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>

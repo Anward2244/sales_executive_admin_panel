@@ -939,7 +939,7 @@ const EmailNotifications = () => {
                 onChange={handleStatusFilterChange}
               />
 
-              <div className="min-w-[125px]">
+              {/* <div className="min-w-[125px]">
                 <CustomDropdown
                   value={statusFilter}
                   onChange={(val) => handleStatusFilterChange(val)}
@@ -951,7 +951,7 @@ const EmailNotifications = () => {
                   ]}
                   statusColor="!px-2.5 !py-1 text-[11px] rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 font-semibold text-slate-700 dark:text-slate-300"
                 />
-              </div>
+              </div> */}
             </div>
           </div>
 

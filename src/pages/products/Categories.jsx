@@ -365,7 +365,7 @@ const Categories = () => {
           className={`w-full overflow-hidden transition-all duration-300 ease-in-out ${
             isFormOpen
               ? 'max-h-[1400px] opacity-100 scale-100 lg:w-[380px] xl:w-[420px] shrink-0 mb-2 lg:mb-0'
-              : 'max-h-0 opacity-0 scale-95 pointer-events-none lg:w-0 shrink-0 mb-0'
+              : 'max-h-0 opacity-0 scale-95 hidden pointer-events-none lg:w-0 shrink-0 mb-0'
           }`}
         >
           <div className="bg-white/60 dark:bg-slate-900/60 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 shadow-xl rounded-3xl p-6 transition-all min-w-[320px]">

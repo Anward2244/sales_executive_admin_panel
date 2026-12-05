@@ -1813,9 +1813,9 @@ const FirmAdminOnboarding = () => {
       {isOnboardModalOpen &&
         createPortal(
           <div className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 dark:bg-slate-950/75 backdrop-blur-lg animate-in fade-in overflow-hidden">
-            <div className="relative w-full max-w-3xl bg-white/40 dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-2xl flex flex-col max-h-[90vh] sm:max-h-[88vh] h-full sm:h-auto overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="relative w-full max-w-3xl bg-white/60 dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-2xl flex flex-col max-h-[90vh] sm:max-h-[88vh] h-full sm:h-auto overflow-hidden animate-in zoom-in-95 duration-200">
               {/* Fixed Header */}
-              <div className="p-4 sm:p-5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0 bg-gradient-to-r from-blue-600/15 via-indigo-600/10 to-purple-600/10 dark:from-blue-600/30 dark:via-indigo-600/20 dark:to-purple-600/15">
+              <div className="p-4 sm:p-5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0 bg-gradient-to-r from-blue-600/10 via-indigo-600/20 to-purple-600/40 dark:from-blue-600/30 dark:via-indigo-600/20 dark:to-purple-600/15">
                 <div className="flex items-center gap-3">
                   <div className="p-2 sm:p-2.5 rounded-xl bg-blue-600 text-white shadow-md shadow-blue-500/20">
                     <FiPlus size={18} />
@@ -1832,7 +1832,7 @@ const FirmAdminOnboarding = () => {
                 <button
                   type="button"
                   onClick={() => !onboardSubmitting && setIsOnboardModalOpen(false)}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                  className="p-1.5 text-white/80 hover:text-white hover:bg-white/10 dark:hover:text-white rounded-xl dark:hover:bg-white/10 transition-colors cursor-pointer"
                 >
                   <FiX size={18} />
                 </button>
@@ -1865,23 +1865,26 @@ const FirmAdminOnboarding = () => {
                       <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                         Trading Company *
                       </label>
-                      <select
+                      <CustomDropdown
                         value={onboardFormData.companyId}
-                        onChange={(e) => {
-                          setOnboardFormData((prev) => ({ ...prev, companyId: e.target.value }));
+                        onChange={(val) => {
+                          setOnboardFormData((prev) => ({ ...prev, companyId: val }));
                           if (onboardFormErrors.companyId) {
                             setOnboardFormErrors((prev) => ({ ...prev, companyId: null }));
                           }
                         }}
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 font-medium"
-                      >
-                        <option value="" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">Select Company...</option>
-                        {availableCompanies.map((c) => (
-                          <option key={c._id} value={c._id} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">
-                            {c.name} ({c.code || 'CODE'})
-                          </option>
-                        ))}
-                      </select>
+                        defaultLabel="Select Company..."
+                        searchable={availableCompanies.length > 5}
+                        options={[
+                          { value: '', label: 'Select Company...' },
+                          ...availableCompanies.map((c) => ({
+                            value: c._id,
+                            label: `${c.name} (${c.code || 'CODE'})`
+                          }))
+                        ]}
+                        statusColor="bg-slate-100/70 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white hover:border-slate-300 dark:hover:border-white/20"
+                        className="px-3 py-2 min-h-[34px] text-xs shadow-none"
+                      />
                       {onboardFormErrors.companyId && (
                         <p className="text-[11px] text-rose-500 mt-1">{onboardFormErrors.companyId}</p>
                       )}
@@ -1892,28 +1895,30 @@ const FirmAdminOnboarding = () => {
                       <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                         Assigned Sales Executive
                       </label>
-                      <select
+                      <CustomDropdown
                         value={onboardFormData.salesExecutiveId}
-                        onChange={(e) => setOnboardFormData((prev) => ({ ...prev, salesExecutiveId: e.target.value }))}
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 font-medium"
-                      >
-                        <option value="" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">None / Admin Initiated</option>
-                        {creators.map((c) => {
-                          const cId = c.salesExecutiveId || c._id || c.id;
-                          return (
-                            <option key={cId} value={cId} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">
-                              {c.fullName || `${c.firstName || ''} ${c.lastName || ''}`} ({c.phone || c.email})
-                            </option>
-                          );
-                        })}
-                        {salesExecutivesList
-                          .filter((u) => !creators.some((c) => (c.salesExecutiveId || c._id) === u._id))
-                          .map((u) => (
-                            <option key={u._id} value={u._id} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">
-                              {u.firstName} {u.lastName} ({u.email})
-                            </option>
-                          ))}
-                      </select>
+                        onChange={(val) => setOnboardFormData((prev) => ({ ...prev, salesExecutiveId: val }))}
+                        defaultLabel="None / Admin Initiated"
+                        searchable
+                        options={[
+                          { value: '', label: 'None / Admin Initiated' },
+                          ...creators.map((c) => {
+                            const cId = c.salesExecutiveId || c._id || c.id;
+                            return {
+                              value: cId,
+                              label: `${c.fullName || `${c.firstName || ''} ${c.lastName || ''}`.trim()} (${c.phone || c.email})`
+                            };
+                          }),
+                          ...salesExecutivesList
+                            .filter((u) => !creators.some((c) => (c.salesExecutiveId || c._id) === u._id))
+                            .map((u) => ({
+                              value: u._id,
+                              label: `${u.firstName} ${u.lastName} (${u.email})`
+                            }))
+                        ]}
+                        statusColor="bg-slate-100/70 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white hover:border-slate-300 dark:hover:border-white/20"
+                        className="px-3 py-2 min-h-[34px] text-xs shadow-none"
+                      />
                     </div>
                   </div>
 
@@ -1923,14 +1928,16 @@ const FirmAdminOnboarding = () => {
                       <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                         Initial Approval Status
                       </label>
-                      <select
+                      <CustomDropdown
                         value={onboardFormData.approvalStatus}
-                        onChange={(e) => setOnboardFormData((prev) => ({ ...prev, approvalStatus: e.target.value }))}
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 font-medium font-mono"
-                      >
-                        <option value="APPROVED" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">APPROVED (Immediate Active Status)</option>
-                        <option value="PENDING" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">PENDING (Awaiting Review)</option>
-                      </select>
+                        onChange={(val) => setOnboardFormData((prev) => ({ ...prev, approvalStatus: val }))}
+                        options={[
+                          { value: 'APPROVED', label: 'APPROVED (Immediate Active Status)' },
+                          { value: 'PENDING', label: 'PENDING (Awaiting Review)' }
+                        ]}
+                        statusColor="bg-slate-100/70 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white hover:border-slate-300 dark:hover:border-white/20"
+                        className="px-3 py-2 min-h-[34px] text-xs font-mono shadow-none"
+                      />
                     </div>
 
                     {/* Active Toggle */}
@@ -2011,17 +2018,13 @@ const FirmAdminOnboarding = () => {
                       <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                         Business Type
                       </label>
-                      <select
+                      <CustomDropdown
                         value={onboardFormData.businessType}
-                        onChange={(e) => setOnboardFormData((prev) => ({ ...prev, businessType: e.target.value }))}
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 font-medium"
-                      >
-                        {BUSINESS_TYPES.map((bt) => (
-                          <option key={bt} value={bt} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-white">
-                            {bt}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setOnboardFormData((prev) => ({ ...prev, businessType: val }))}
+                        options={BUSINESS_TYPES.map((bt) => ({ value: bt, label: bt }))}
+                        statusColor="bg-slate-100/70 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-800 dark:text-white hover:border-slate-300 dark:hover:border-white/20"
+                        className="px-3 py-2 min-h-[34px] text-xs shadow-none"
+                      />
                     </div>
 
                     {/* Date of Establishment */}

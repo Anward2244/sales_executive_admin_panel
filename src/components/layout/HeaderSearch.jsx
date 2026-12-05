@@ -389,7 +389,7 @@ const HeaderSearch = () => {
   };
 
   return (
-    <div className="flex-1 max-w-md" ref={searchRef}>
+    <div className="flex-1 max-w-md lg:max-w-lg" ref={searchRef}>
       <form onSubmit={handleSearchSubmit} className="relative group">
         <FiSearch className={`absolute left-3 top-1/2 transform -translate-y-1/2 transition-colors z-10 ${
           isDark ? 'text-slate-400 group-focus-within:text-blue-500' : 'text-slate-400 group-focus-within:text-blue-600'
@@ -401,7 +401,7 @@ const HeaderSearch = () => {
           onChange={(e) => setSearchQuery(e.target.value)}
           onFocus={handleFocus}
           onKeyDown={handleKeyDown}
-          placeholder="Search menus, companies, firms, products, categories, users, orders..." 
+          placeholder="Search menus, firms, POs, products, users..." 
           className={`w-full pl-10 pr-14 py-2 border rounded-xl focus:outline-none focus:ring-4 transition-all text-sm shadow-xs ${
             isDark 
               ? 'bg-transparent border-white/10 focus:border-blue-500/50 focus:bg-blue-950/10 focus:ring-blue-500/10 text-white placeholder-slate-400' 

@@ -17,9 +17,12 @@ const InnerPipelineDonut = ({
   height,
   statusBreakdown = {},
   totalCount = 0,
-  isDark = false
+  isDark = false,
+  activeStatusKey = null,
+  onStatusHover
 }) => {
-  const [activeKey, setActiveKey] = useState(null);
+  const [internalActiveKey, setInternalActiveKey] = useState(null);
+  const activeKey = activeStatusKey ?? internalActiveKey;
 
   const {
     tooltipData,
@@ -79,6 +82,7 @@ const InnerPipelineDonut = ({
                 return pie.arcs.map((arc, i) => {
                   const { key, color } = arc.data;
                   const isHovered = key === activeKey;
+                  const isDimmed = Boolean(activeKey) && !isHovered;
                   const arcPath = pie.path(arc);
 
                   return (
@@ -86,12 +90,13 @@ const InnerPipelineDonut = ({
                       <path
                         d={arcPath}
                         fill={color}
-                        fillOpacity={isHovered ? 1 : 0.88}
+                        fillOpacity={isHovered ? 1 : isDimmed ? 0.32 : 0.9}
                         stroke={isDark ? '#0f172a' : '#ffffff'}
                         strokeWidth={2}
                         className="cursor-pointer transition-all duration-200"
                         onMouseEnter={(e) => {
-                          setActiveKey(key);
+                          setInternalActiveKey(key);
+                          onStatusHover?.(key);
                           const point = localPoint(e);
                           if (point) {
                             showTooltip({
@@ -112,7 +117,8 @@ const InnerPipelineDonut = ({
                           }
                         }}
                         onMouseLeave={() => {
-                          setActiveKey(null);
+                          setInternalActiveKey(null);
+                          onStatusHover?.(null);
                           hideTooltip();
                         }}
                       />
@@ -124,29 +130,42 @@ const InnerPipelineDonut = ({
           )}
 
           {/* Donut Center Display */}
-          <g pointerEvents="none" className="text-center">
-            <text
-              textAnchor="middle"
-              dy="-0.2em"
-              fontSize={size > 220 ? 26 : 22}
-              fontWeight="900"
-              fontFamily="inherit"
-              fill={isDark ? '#ffffff' : '#0f172a'}
-            >
-              {totalCount}
-            </text>
-            <text
-              textAnchor="middle"
-              dy="1.3em"
-              fontSize={11}
-              fontWeight="600"
-              fontFamily="inherit"
-              fill={isDark ? '#94a3b8' : '#64748b'}
-              letterSpacing="0.05em"
-            >
-              {totalCount === 1 ? 'TOTAL PO' : 'TOTAL POs'}
-            </text>
-          </g>
+          {(() => {
+            const activeSlice = activeKey ? slices.find((s) => s.key === activeKey) : null;
+            const centerValue = activeSlice ? activeSlice.count : totalCount;
+            const centerLabel = activeSlice
+              ? activeSlice.key
+              : totalCount === 1
+                ? 'TOTAL PO'
+                : 'TOTAL POs';
+
+            return (
+              <g pointerEvents="none" className="text-center">
+                <text
+                  textAnchor="middle"
+                  dy="-0.2em"
+                  fontSize={size > 220 ? 26 : 22}
+                  fontWeight="900"
+                  fontFamily="inherit"
+                  style={{ fontVariantNumeric: 'tabular-nums' }}
+                  fill={activeSlice ? activeSlice.color : isDark ? '#ffffff' : '#0f172a'}
+                >
+                  {centerValue}
+                </text>
+                <text
+                  textAnchor="middle"
+                  dy="1.3em"
+                  fontSize={11}
+                  fontWeight="600"
+                  fontFamily="inherit"
+                  fill={isDark ? '#94a3b8' : '#64748b'}
+                  letterSpacing="0.05em"
+                >
+                  {centerLabel}
+                </text>
+              </g>
+            );
+          })()}
         </Group>
       </svg>
 
@@ -203,7 +222,9 @@ const VisxPipelineDonut = ({
   statusBreakdown = {},
   totalCount = 0,
   height = 230,
-  isDark = false
+  isDark = false,
+  activeStatusKey = null,
+  onStatusHover
 }) => {
   return (
     <div style={{ width: '100%', height }}>
@@ -215,6 +236,8 @@ const VisxPipelineDonut = ({
             statusBreakdown={statusBreakdown}
             totalCount={totalCount}
             isDark={isDark}
+            activeStatusKey={activeStatusKey}
+            onStatusHover={onStatusHover}
           />
         )}
       </ParentSize>

@@ -1083,7 +1083,7 @@ const Reports = () => {
                     className="fixed inset-0 z-20"
                     onClick={() => setExportMenuOpen(false)}
                   />
-                  <div className="absolute right-0 mt-2 w-72 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl shadow-2xl border border-slate-200/80 dark:border-white/10 p-3 z-30 animate-in fade-in slide-in-from-top-2 duration-150">
+                  <div className="absolute right-0 mt-2 w-72 bg-white/40 dark:bg-slate-900/25 backdrop-blur-md rounded-2xl shadow-2xl border border-slate-200/80 dark:border-white/10 p-3 z-30 animate-in fade-in slide-in-from-top-2 duration-150">
                     {/* Active Range Header Preview */}
                     <div className="pb-2.5 mb-2.5 border-b border-slate-200/70 dark:border-white/10">
                       <div className="flex items-center justify-between">
