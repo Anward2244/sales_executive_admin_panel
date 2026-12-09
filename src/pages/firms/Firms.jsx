@@ -789,7 +789,7 @@ const Firms = () => {
     e.preventDefault();
     setCreateFormError('');
 
-    if (!createFormData.companyId) return setCreateFormError('Please select a parent company.');
+    if (!createFormData.companyId.trim()) return setCreateFormError('Parent company is required.');
     if (!createFormData.firmName.trim()) return setCreateFormError('Firm name is required.');
     if (!createFormData.firmCode.trim()) return setCreateFormError('Firm code is required.');
     if (!createFormData.contactPerson.trim()) return setCreateFormError('Contact person is required.');
@@ -818,7 +818,7 @@ const Firms = () => {
     if (!pinVal.isValid) return setCreateFormError(pinVal.error);
 
     const payload = {
-      companyId: createFormData.companyId,
+      companyId: createFormData.companyId.trim(),
       firmName: createFormData.firmName.trim(),
       firmCode: createFormData.firmCode.trim().toUpperCase(),
       contactPerson: createFormData.contactPerson.trim(),
@@ -836,14 +836,18 @@ const Firms = () => {
     try {
       const response = await createFirmApi(payload);
       const resData = response.data?.data || response.data || {};
-      const matchedComp = allCompanyOptions.find((c) => c.id === payload.companyId);
+      const matchedComp = allCompanyOptions.find(
+        (c) =>
+          c.id === payload.companyId ||
+          c.name.toLowerCase() === payload.companyId.toLowerCase()
+      );
 
       const newFirm = {
         _id: resData._id || `firm_${Date.now()}`,
         ...payload,
         companyId: {
-          _id: payload.companyId,
-          name: matchedComp?.name || 'Company',
+          _id: matchedComp?.id || payload.companyId,
+          name: matchedComp?.name || payload.companyId || 'Company',
           code: matchedComp?.code || '',
           logo: matchedComp?.logo || ''
         },
@@ -2292,28 +2296,22 @@ const Firms = () => {
                     </div>
                   )}
 
-                  {/* 1. Parent Company Dropdown */}
+                  {/* 1. Parent Company Input */}
                   <div>
                     <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
                       Parent Company <span className="text-rose-500">*</span>
                     </label>
-                    <div className="relative">
-                      <CustomDropdown
-                        value={createFormData.companyId}
-                        onChange={(val) =>
-                          setCreateFormData((prev) => ({ ...prev, companyId: val }))
-                        }
-                        defaultLabel="-- Select Parent Enterprise --"
-                        options={[
-                          { value: '', label: '-- Select Parent Enterprise --' },
-                          ...allCompanyOptions.map((comp) => ({
-                            value: comp.id,
-                            label: `${comp.name} ${comp.code ? `(${comp.code})` : ''}`
-                          }))
-                        ]}
-                        statusColor="!px-3.5 !py-2.5 bg-slate-50 dark:bg-black/20 border border-slate-200/80 dark:border-white/10 rounded-xl text-sm font-medium text-slate-900 dark:text-white"
-                      />
-                    </div>
+                    <input
+                      type="text"
+                      name="companyId"
+                      value={createFormData.companyId}
+                      onChange={(e) =>
+                        setCreateFormData((prev) => ({ ...prev, companyId: e.target.value }))
+                      }
+                      placeholder="Enter parent company"
+                      required
+                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-black/20 border border-slate-200/80 dark:border-white/10 rounded-xl text-sm font-medium text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                    />
                     <p className="text-[11px] text-slate-400 mt-1">
                       The firm entity will be linked under this parent company's catalog and billing umbrella.
                     </p>
