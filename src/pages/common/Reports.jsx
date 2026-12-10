@@ -1581,9 +1581,9 @@ const Reports = () => {
           />
         ) : (
           <div className="flex-1 flex flex-col justify-between overflow-hidden">
-            <div className="overflow-x-auto custom-scrollbar">
+            <div className="overflow-auto max-h-[420px] custom-scrollbar">
               <table className="w-full text-left text-sm whitespace-nowrap min-w-[1100px]">
-                <thead className="bg-slate-50/70 dark:bg-slate-800/50 text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider border-b border-slate-200/60 dark:border-white/5 select-none">
+                <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-md text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider border-b border-slate-200/60 dark:border-white/5 select-none">
                   <tr>
                     <th className="py-3.5 px-4 w-14 text-center">S.No</th>
                     <th className="py-3.5 px-4 min-w-[240px]">Product Details</th>
@@ -1896,9 +1896,9 @@ const Reports = () => {
           </div>
         ) : (
           <>
-            <div className="overflow-x-auto custom-scrollbar">
+            <div className="overflow-auto max-h-[420px] custom-scrollbar">
               <table className="w-full text-left text-sm whitespace-nowrap min-w-[1100px]">
-                <thead className="bg-slate-50/70 dark:bg-slate-800/50 text-[11px] font-extrabold text-slate-700 dark:text-slate-500 uppercase tracking-wider border-b border-slate-200/60 dark:border-white/5">
+                <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-md text-[11px] font-extrabold text-slate-700 dark:text-slate-500 uppercase tracking-wider border-b border-slate-200/60 dark:border-white/5">
                   <tr>
                     <th className="py-3.5 px-4 text-center w-14">S.No</th>
                     <th className="py-3.5 px-4">PO Number</th>
@@ -2424,9 +2424,9 @@ const Reports = () => {
                   <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">
                     Itemized Bill ({selectedOrder.items?.length || 0} products)
                   </h4>
-                  <div className="border border-slate-200/80 dark:border-white/10 rounded-2xl overflow-hidden">
+                  <div className="border border-slate-200/80 dark:border-white/10 rounded-2xl overflow-auto max-h-[280px] custom-scrollbar">
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 dark:bg-slate-800/50 text-[11px] font-bold text-slate-400 uppercase border-b border-slate-200/60 dark:border-white/5">
+                      <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-800/95 backdrop-blur-md text-[11px] font-bold text-slate-400 uppercase border-b border-slate-200/60 dark:border-white/5">
                         <tr>
                           <th className="py-2.5 px-3 text-center w-12">S.No</th>
                           <th className="py-2.5 px-3">Item / SKU</th>

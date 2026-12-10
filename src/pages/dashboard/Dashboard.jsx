@@ -1850,10 +1850,10 @@ const Dashboard = () => {
           </button>
         </div>
 
-        <div className="overflow-x-auto custom-scrollbar">
+        <div className="overflow-auto max-h-[420px] custom-scrollbar">
           <table className="w-full text-left border-collapse whitespace-nowrap">
-            <thead>
-              <tr className="bg-white/60 dark:bg-white/2 border-b border-slate-200/80 dark:border-white/10 text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
+            <thead className="sticky top-0 z-20 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-md">
+              <tr className="border-b border-slate-200/80 dark:border-white/10 text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                 <th className="px-4 py-3.5 text-center w-14">S.No</th>
                 <th className="px-5 py-3.5">PO Number</th>
                 <th className="px-5 py-3.5">Company</th>
@@ -1866,7 +1866,7 @@ const Dashboard = () => {
                 <th className="px-4 py-3.5 text-center">Status</th>
                 <th className="px-4 py-3.5 text-center">Email</th>
                 <th className="px-5 py-3.5">Date Created</th>
-                <th className="sticky right-0 z-20 bg-white/40 dark:bg-slate-900/95 backdrop-blur-md px-4 py-3.5 text-right shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.06)] dark:shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.3)]">Actions</th>
+                <th className="sticky right-0 z-30 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-md px-4 py-3.5 text-right shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.06)] dark:shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.3)]">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200/80 dark:divide-white/5 text-xs">
@@ -2308,9 +2308,9 @@ const Dashboard = () => {
                   <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
                     <FiFileText /> Item Snapshots ({Array.isArray(selectedOrder.items) ? selectedOrder.items.length : 0})
                   </h4>
-                  <div className="border border-slate-200 dark:border-white/10 rounded-2xl overflow-hidden">
+                  <div className="border border-slate-200 dark:border-white/10 rounded-2xl overflow-auto max-h-[280px] custom-scrollbar">
                     <table className="w-full text-left border-collapse text-xs">
-                      <thead className="bg-slate-100 dark:bg-white/5 border-b border-slate-200 dark:border-white/10 text-[10px] font-bold uppercase text-slate-500">
+                      <thead className="sticky top-0 z-10 bg-slate-100/95 dark:bg-slate-800/95 backdrop-blur-md border-b border-slate-200 dark:border-white/10 text-[10px] font-bold uppercase text-slate-500">
                         <tr>
                           <th className="p-2.5 text-center w-10">S.No</th>
                           <th className="p-2.5">Product & SKU</th>
