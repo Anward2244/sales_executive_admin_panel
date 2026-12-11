@@ -37,6 +37,7 @@ import {
 import PageHeader from '@/components/ui/PageHeader';
 import Skeleton from '@/components/ui/Skeleton';
 import CopyButton from '@/components/ui/CopyButton';
+import SegmentedTabs from '@/components/ui/SegmentedTabs';
 import OrderStatusBreakdownChart from '@/components/reports/OrderStatusBreakdownChart';
 import DailyTrendChart from '@/components/reports/DailyTrendChart';
 import ProductPerformanceChart from '@/components/reports/ProductPerformanceChart';
@@ -1859,21 +1860,18 @@ const Reports = () => {
             </div>
 
             {/* Status Filter */}
-            <div className="flex items-center gap-1 bg-slate-100/80 dark:bg-white/5 p-1 rounded-xl border border-slate-200/80 dark:border-white/10 w-full sm:w-auto">
-              {['ALL', 'PENDING', 'APPROVED', 'DISPATCHED', 'REJECTED'].map((status) => (
-                <button
-                  key={status}
-                  type="button"
-                  onClick={() => setStatusFilter(status)}
-                  className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-all cursor-pointer ${statusFilter === status
-                      ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
-                    }`}
-                >
-                  {status}
-                </button>
-              ))}
-            </div>
+            <SegmentedTabs
+              size="sm"
+              tabs={[
+                { id: 'ALL', label: 'ALL' },
+                { id: 'PENDING', label: 'PENDING' },
+                { id: 'APPROVED', label: 'APPROVED' },
+                { id: 'DISPATCHED', label: 'DISPATCHED' },
+                { id: 'REJECTED', label: 'REJECTED' }
+              ]}
+              activeTab={statusFilter}
+              onChange={(tabId) => setStatusFilter(tabId)}
+            />
           </div>
         </div>
 

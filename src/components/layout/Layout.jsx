@@ -441,6 +441,54 @@ const Layout = () => {
     };
   }, []);
 
+  const isPurchaseOrderNotification = (item) => {
+    if (!item) return false;
+    const rawType = String(item.type || '').toUpperCase();
+    const relType = String(item.relatedEntityType || '').toUpperCase();
+    const titleText = String(item.title || '').toUpperCase();
+    return (
+      rawType.includes('PO') ||
+      rawType.includes('PURCHASE') ||
+      rawType.includes('ORDER') ||
+      relType.includes('PO') ||
+      relType.includes('PURCHASE') ||
+      relType === 'ORDER' ||
+      titleText.includes('PURCHASE ORDER') ||
+      /\bPO\b/.test(titleText) ||
+      Boolean(item.poNumber || item.data?.poNumber || item.metadata?.poNumber)
+    );
+  };
+
+  const getNotificationTargetPath = (item) => {
+    if (!isPurchaseOrderNotification(item)) return '/notifications';
+    const targetId =
+      item.relatedEntityId ||
+      item.relatedEntity?._id ||
+      item.relatedEntity?.id ||
+      item.data?.purchaseOrderId ||
+      item.data?.orderId ||
+      item.data?._id ||
+      item.metadata?.purchaseOrderId ||
+      item.metadata?.orderId ||
+      item.metadata?._id ||
+      item.purchaseOrderId ||
+      item.orderId ||
+      null;
+    if (targetId) {
+      return `/purchase-orders?orderId=${encodeURIComponent(targetId)}`;
+    }
+    const targetPoNum =
+      item.poNumber ||
+      item.data?.poNumber ||
+      item.metadata?.poNumber ||
+      `${item.title || ''} ${item.message || ''}`.match(/\b(PO[-_A-Za-z0-9]+)\b/i)?.[1] ||
+      null;
+    if (targetPoNum) {
+      return `/purchase-orders?poNumber=${encodeURIComponent(targetPoNum)}`;
+    }
+    return '/purchase-orders';
+  };
+
   const getNotificationsList = () => {
     const list = [];
     if (chatUnreadCount > 0) {
@@ -469,14 +517,12 @@ const Layout = () => {
       .filter((n) => !n.isRead)
       .slice(0, 5)
       .forEach((item) => {
-        const isPO =
-          (item.type || '').toUpperCase().includes('PO') ||
-          (item.relatedEntityType || '').toUpperCase() === 'PURCHASEORDER';
+        const isPO = isPurchaseOrderNotification(item);
         list.unshift({
           id: `inapp-${item._id || item.id}`,
           title: item.title || 'Notification',
           description: item.message || 'New system update.',
-          path: isPO ? '/purchase-orders' : '/notifications',
+          path: getNotificationTargetPath(item),
           icon: isPO ? <FiPackage /> : <FiBell />,
           color: isPO ? 'text-cyan-400 bg-cyan-500/10' : 'text-blue-400 bg-blue-500/10'
         });
@@ -548,13 +594,11 @@ const Layout = () => {
 
           if (newItems.length > 0) {
             newItems.forEach((item) => {
-              const isPO =
-                (item.type || '').toUpperCase().includes('PO') ||
-                (item.relatedEntityType || '').toUpperCase() === 'PURCHASEORDER';
+              const isPO = isPurchaseOrderNotification(item);
               addToast(
                 item.title || 'New Notification',
                 item.message || 'You received a new notification.',
-                isPO ? '/purchase-orders' : '/notifications',
+                getNotificationTargetPath(item),
                 isPO ? FiPackage : FiBell,
                 `notif-${item._id || item.id}`,
                 'notifications'

@@ -972,9 +972,9 @@ const FirmOnboarding = () => {
 
       {/* Clean Table (No sorting noise, spacious columns) */}
       <div className="rounded-2xl bg-white/40 dark:bg-slate-900/60 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto custom-scrollbar">
+        <div className="overflow-auto custom-scrollbar max-h-[70vh]">
           <table className="w-full min-w-[1350px] text-left border-collapse whitespace-nowrap">
-            <thead className="bg-slate-50/80 dark:bg-white/[0.03] border-b border-slate-200/80 dark:border-white/10 select-none">
+            <thead className="sticky top-0 z-20 bg-slate-50/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-white/10 select-none">
               <tr className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                 <th className="px-4 py-4 whitespace-nowrap text-center w-14">S.No.</th>
                 <th className="px-5 py-4 whitespace-nowrap">Firm & Code</th>
