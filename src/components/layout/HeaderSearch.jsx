@@ -6,6 +6,7 @@ import {
   FiSearch, FiX, FiLoader, FiFileText, FiPackage, FiGrid, FiUser, FiBriefcase, FiServer, FiShoppingCart
 } from 'react-icons/fi';
 import { getAccessibleMenus } from '@/config/menus';
+import { isRouteAllowed } from '@/utils/rbac';
 import { 
   getProductsApi, 
   getCategoryApi, 
@@ -70,7 +71,7 @@ const getTypeIcon = (type) => {
 };
 
 const HeaderSearch = () => {
-  const { user } = useAuth();
+  const { user, userPermissions } = useAuth();
   const { isDark } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
@@ -116,22 +117,41 @@ const HeaderSearch = () => {
     if ((dataFetched && !force) || isLoadingData) return;
     setIsLoadingData(true);
     try {
+      const accessibleMenus = getAccessibleMenus(userPermissions, user.role);
+      const canProducts = isRouteAllowed('/products', accessibleMenus, user.role);
+      const canCategories = isRouteAllowed('/categories', accessibleMenus, user.role);
+      const canUsers = isRouteAllowed('/users', accessibleMenus, user.role);
+      const canCompanies = isRouteAllowed('/companies', accessibleMenus, user.role);
+      const canFirms = isRouteAllowed('/firms', accessibleMenus, user.role);
+      const canOrders = isRouteAllowed('/purchase-orders', accessibleMenus, user.role);
+
       const [prodRes, catRes, userRes, compRes, firmRes, orderRes] = await Promise.all([
-        getProductsApi().catch(() => ({ data: [] })),
-        getCategoryApi().catch(() => ({ data: [] })),
-        getUsersApi().catch(() => ({ data: [] })),
-        getCompaniesApi().catch(() => ({ data: [] })),
-        getFirmsApi().catch(() => ({ data: [] })),
-        getPurchaseOrdersApi().catch(() => ({ data: [] }))
+        canProducts ? getProductsApi().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+        canCategories ? getCategoryApi().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+        canUsers ? getUsersApi().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+        canCompanies ? getCompaniesApi().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+        canFirms ? getFirmsApi().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+        canOrders ? getPurchaseOrdersApi().catch(() => ({ data: [] })) : Promise.resolve({ data: [] })
       ]);
 
+      const isAdminRole = String(user.role || '').toLowerCase() === 'admin';
+      const myUserId = String(user._id || user.id || '');
+      const rawProducts = extractList(prodRes, 'products');
+      const rawCategories = extractList(catRes, 'categories');
+      const rawOrders = extractList(orderRes, 'purchaseOrders', 'orders');
+
       setSearchData({
-        products: extractList(prodRes, 'products'),
-        categories: extractList(catRes, 'categories'),
+        products: isAdminRole ? rawProducts : rawProducts.filter((p) => p.isActive !== false),
+        categories: isAdminRole ? rawCategories : rawCategories.filter((c) => c.isActive !== false),
         users: extractList(userRes, 'users'),
         companies: extractList(compRes, 'companies'),
         firms: extractList(firmRes, 'firms'),
-        orders: extractList(orderRes, 'purchaseOrders', 'orders')
+        orders: isAdminRole
+          ? rawOrders
+          : rawOrders.filter((o) => {
+              const execId = o.salesExecutiveId?._id || o.salesExecutiveId?.id || o.salesExecutiveId || o.createdBy?._id || o.createdBy;
+              return !execId || !myUserId || String(execId) === myUserId;
+            })
       });
       setDataFetched(true);
       lastFetchedRef.current = Date.now();
@@ -140,7 +160,7 @@ const HeaderSearch = () => {
     } finally {
       setIsLoadingData(false);
     }
-  }, [user, dataFetched, isLoadingData]);
+  }, [user, userPermissions, dataFetched, isLoadingData]);
 
   // Fetch data on mount if user is logged in
   useEffect(() => {
@@ -199,7 +219,7 @@ const HeaderSearch = () => {
 
       // 1. Search Menus/Pages (filtered by user permissions & role)
       if (user) {
-        const userMenus = getAccessibleMenus(user?.permissions || [], user?.role || '');
+        const userMenus = getAccessibleMenus(userPermissions, user?.role || '');
         const flattenMenus = [];
         userMenus.forEach((m) => {
           if (!m) return;

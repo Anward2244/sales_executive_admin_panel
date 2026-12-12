@@ -23,6 +23,7 @@ import { formatEntityCode } from '@/utils/formatters';
 import { validateEntityCode } from '@/utils/validators';
 import { TableRowSkeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/context/ToastContext';
+import { useAuth } from '@/context/AuthContext';
 
 const INITIAL_FORM_STATE = {
   name: '',
@@ -32,6 +33,8 @@ const INITIAL_FORM_STATE = {
 };
 
 const Categories = () => {
+  const { user } = useAuth();
+  const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin';
   const [categories, setCategories] = useState([]);
   const [paginationMeta, setPaginationMeta] = useState(null);
   const [categoryCounts, setCategoryCounts] = useState({});
@@ -284,14 +287,15 @@ const Categories = () => {
         (category.description || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase()) ||
         catId.includes(debouncedSearchTerm.toLowerCase().trim());
 
-      const matchStatus =
-        statusFilter === 'all' ||
-        (statusFilter === 'active' && category.isActive !== false) ||
-        (statusFilter === 'inactive' && category.isActive === false);
+      const matchStatus = isAdmin
+        ? statusFilter === 'all' ||
+          (statusFilter === 'active' && category.isActive !== false) ||
+          (statusFilter === 'inactive' && category.isActive === false)
+        : category.isActive !== false;
 
       return matchSearch && matchStatus;
     });
-  }, [categories, debouncedSearchTerm, statusFilter]);
+  }, [categories, debouncedSearchTerm, statusFilter, isAdmin]);
 
   // Tab counts
   const countsByTab = useMemo(() => {
@@ -361,6 +365,7 @@ const Categories = () => {
       {/* Main Container: Form (Left) & Categories List (Right) with Smooth CSS Transition */}
       <div className="flex flex-col lg:flex-row gap-6 items-start">
         {/* Left Column: Create / Edit Form Card */}
+        {isAdmin && (
         <div
           className={`w-full overflow-hidden transition-all duration-300 ease-in-out ${
             isFormOpen
@@ -519,10 +524,12 @@ const Categories = () => {
             </form>
           </div>
         </div>
+        )}
 
         {/* Right Column: Categories List & Filter Table with Smooth Flex Transition */}
         <div className="flex-1 min-w-0 w-full space-y-4 transition-all duration-300 ease-in-out">
           {/* Action and Filter Toolbar */}
+          {isAdmin && (
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 bg-white/40 dark:bg-slate-900/60 backdrop-blur-xl p-2.5 sm:p-2 rounded-2xl sm:rounded-full border border-slate-200/80 dark:border-white/10 shadow-xs">
             {/* Status Segmented Tabs */}
             <div className="w-full sm:w-auto min-w-0">
@@ -592,6 +599,7 @@ const Categories = () => {
               )}
             </button>
           </div>
+          )}
 
           {/* Table Container */}
           <div className="bg-white/40 dark:bg-slate-900/60 backdrop-blur-xl rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-xl overflow-hidden">
@@ -617,9 +625,11 @@ const Categories = () => {
                     <th className="px-4 py-3.5 text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                       Timestamps
                     </th>
-                    <th className="px-4 py-3.5 text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider text-right">
-                      Actions
-                    </th>
+                    {isAdmin && (
+                      <th className="px-4 py-3.5 text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider text-right">
+                        Actions
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/80 dark:divide-white/5 text-xs">
@@ -709,6 +719,7 @@ const Categories = () => {
                           </td>
 
                           {/* Actions */}
+                          {isAdmin && (
                           <td className="px-4 py-3 text-right">
                             <div className="flex items-center justify-end gap-1.5">
                               {/* Edit Button */}
@@ -744,6 +755,7 @@ const Categories = () => {
                               </button>
                             </div>
                           </td>
+                          )}
                         </tr>
                       );
                     })

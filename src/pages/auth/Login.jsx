@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
+import { getDefaultRouteForRole } from '@/utils/rbac';
 import CustomDropdown from '@/components/ui/CustomDropdown';
 import {
   FiMail,
@@ -54,9 +55,9 @@ const Login = () => {
   const isForgotMode = authMode === 'forgot';
   const isResetMode = authMode === 'reset';
 
-  // If already logged in, redirect to dashboard
+  // If already logged in, redirect to role home route
   if (user) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={getDefaultRouteForRole(user.role)} replace />;
   }
 
   const handleSubmit = async (e) => {

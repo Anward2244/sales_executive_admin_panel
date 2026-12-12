@@ -3,7 +3,10 @@ export const DEFAULT_ROLE_PERMISSIONS = {
     'orders_view', 'orders_manage', 'customers_view', 'customers_manage',
     'ledgers_manage', 'invoices_upload', 'banners_manage', 'notifications_send',
     'chat_view', 'chat_respond', 'campaigns_view', 'campaigns_manage',
-    'products_view', 'products_manage'
+    'products_view', 'products_manage', 'categories_view', 'categories_manage'
+  ],
+  sales_executive: [
+    'orders_view', 'orders_create', 'products_view', 'categories_view'
   ],
   sales_head: [
     'orders_view', 'customers_view', 'chat_view', 'products_view'
@@ -19,9 +22,15 @@ export const DEFAULT_ROLE_PERMISSIONS = {
   ]
 };
 
+export const getDefaultRouteForRole = () => '/';
+
 export const isAllowed = (item, userPermissions = [], userRole = '') => {
-  if (userRole === 'admin') return true;
-  if (item.role && item.role !== userRole) return false;
+  const normalizedRole = String(userRole || '').toLowerCase();
+  if (normalizedRole === 'admin') return true;
+  if (Array.isArray(item.roles) && item.roles.length > 0) {
+    if (!item.roles.map(r => r.toLowerCase()).includes(normalizedRole)) return false;
+  }
+  if (item.role && item.role.toLowerCase() !== normalizedRole) return false;
   if (item.permission && !userPermissions.includes(item.permission)) return false;
   return true;
 };
@@ -41,8 +50,9 @@ export const filterAccessibleMenus = (allMenus = [], userPermissions = [], userR
 };
 
 export const isRouteAllowed = (path, userMenus = [], userRole = '') => {
-  if (userRole === 'admin') return true;
-  if (path === '/' || path === '/profile' || path === '/settings') return true;
+  const normalizedRole = String(userRole || '').toLowerCase();
+  if (normalizedRole === 'admin') return true;
+  if (path === '/profile' || path === '/settings') return true;
 
   let checkPath = path;
   if (path.startsWith('/users/list/') || path.startsWith('/users/')) {
@@ -51,8 +61,10 @@ export const isRouteAllowed = (path, userMenus = [], userRole = '') => {
     checkPath = '/companies';
   } else if (path.startsWith('/campaign-stats/')) {
     checkPath = '/campaign-stats';
-  } else if (path.startsWith('/products/variants/')) {
-    checkPath = '/products/list';
+  } else if (path.startsWith('/products/variants/') || path.startsWith('/products/list')) {
+    checkPath = '/products';
+  } else if (path.startsWith('/products/categories')) {
+    checkPath = '/categories';
   } else if (path.startsWith('/dashboard/details/')) {
     checkPath = '/';
   } else if (path.startsWith('/firms/onboarding')) {
@@ -67,6 +79,8 @@ export const isRouteAllowed = (path, userMenus = [], userRole = '') => {
     checkPath = '/notifications';
   } else if (path.startsWith('/brand-routings')) {
     checkPath = '/brand-routings';
+  } else if (path.startsWith('/purchase-orders') || path.startsWith('/purchaseOrders') || path.startsWith('/orders')) {
+    checkPath = '/purchase-orders';
   }
 
   return userMenus.some(menu => {

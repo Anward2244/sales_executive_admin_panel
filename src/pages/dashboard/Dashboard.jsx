@@ -41,6 +41,8 @@ import VisxPipelineDonut from '@/components/dashboard/VisxPipelineDonut';
 import CustomDatePicker from '@/components/ui/CustomDatePicker';
 import { SkeletonPulse, TableRowSkeleton, ChartCardSkeleton, DonutChartSkeleton } from '@/components/ui/Skeleton';
 import { useTheme } from '@/context/ThemeContext';
+import { useAuth } from '@/context/AuthContext';
+import SalesExecutiveDashboard from './SalesExecutiveDashboard';
 import {
   getDashboardMetricsApi,
   getReportsApi,
@@ -143,7 +145,7 @@ const MiniSparkline = ({ data = [], color = '#10b981', height = 26, id = 'spark'
   );
 };
 
-const Dashboard = () => {
+const AdminDashboard = () => {
   const navigate = useNavigate();
   const { isDark } = useTheme();
   const [dashboardData, setDashboardData] = useState(null);
@@ -2414,6 +2416,15 @@ const Dashboard = () => {
       )}
     </div>
   );
+};
+
+const Dashboard = () => {
+  const { user } = useAuth();
+  const role = String(user?.role || '').toLowerCase();
+  if (role === 'sales_executive') {
+    return <SalesExecutiveDashboard />;
+  }
+  return <AdminDashboard />;
 };
 
 export default Dashboard;

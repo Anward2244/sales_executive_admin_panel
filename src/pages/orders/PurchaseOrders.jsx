@@ -321,11 +321,18 @@ const PurchaseOrders = () => {
     try {
       const response = await getPurchaseOrdersApi();
       const resData = response.data || {};
-      const orderList = Array.isArray(resData.data)
+      const rawOrderList = Array.isArray(resData.data)
         ? resData.data
         : Array.isArray(resData)
           ? resData
           : [];
+      const currentUserId = String(user?._id || user?.id || '');
+      const orderList = isAdmin
+        ? rawOrderList
+        : rawOrderList.filter((o) => {
+            const execId = o.salesExecutiveId?._id || o.salesExecutiveId?.id || o.salesExecutiveId || o.createdBy?._id || o.createdBy;
+            return !execId || !currentUserId || String(execId) === currentUserId;
+          });
       setOrders(orderList);
     } catch (err) {
       console.error('Error fetching purchase orders:', err);
@@ -334,7 +341,7 @@ const PurchaseOrders = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [isAdmin, user?._id, user?.id]);
 
   useEffect(() => {
     fetchOrders(false);
@@ -354,15 +361,18 @@ const PurchaseOrders = () => {
 
       if (compRes.status === 'fulfilled') {
         const cData = compRes.value.data?.data || compRes.value.data || [];
-        setCompaniesList(Array.isArray(cData) ? cData : []);
+        const list = Array.isArray(cData) ? cData : [];
+        setCompaniesList(isAdmin ? list : list.filter((c) => c.isActive !== false));
       }
       if (firmRes.status === 'fulfilled') {
         const fData = firmRes.value.data?.data || firmRes.value.data || [];
-        setFirmsList(Array.isArray(fData) ? fData : []);
+        const list = Array.isArray(fData) ? fData : [];
+        setFirmsList(isAdmin ? list : list.filter((f) => f.isActive !== false));
       }
       if (prodRes.status === 'fulfilled') {
         const pData = prodRes.value.data?.data || prodRes.value.data || [];
-        setProductsList(Array.isArray(pData) ? pData : []);
+        const list = Array.isArray(pData) ? pData : [];
+        setProductsList(isAdmin ? list : list.filter((p) => p.isActive !== false));
       }
     } catch (err) {
       console.error('Failed to load entity options:', err);
@@ -382,6 +392,13 @@ const PurchaseOrders = () => {
     setCreateError(null);
     setIsCreateModalOpen(true);
   };
+
+  useEffect(() => {
+    if (searchParams.get('create') === 'true') {
+      handleOpenCreateModal();
+      navigate('/purchase-orders', { replace: true });
+    }
+  }, [searchParams, navigate]);
 
   // 2. View Order Details with Status History (GET /purchase-orders/{id})
   const handleViewOrderDetails = useCallback(async (orderOrId, fallbackPoNum = '') => {
@@ -3350,49 +3367,57 @@ const PurchaseOrders = () => {
             setSelectedOrderIds(new Set());
           }}
           quickSelectors={[
-            {
-              label: `Select Pending (${stats.pending})`,
-              onClick: selectAllPendingOrders
-            },
-            {
-              label: `Select Approved (${stats.approved})`,
-              onClick: selectAllApprovedOrders
-            },
+            ...(isAdmin
+              ? [
+                  {
+                    label: `Select Pending (${stats.pending})`,
+                    onClick: selectAllPendingOrders
+                  },
+                  {
+                    label: `Select Approved (${stats.approved})`,
+                    onClick: selectAllApprovedOrders
+                  }
+                ]
+              : []),
             {
               label: 'Select Page',
               onClick: selectAllPageOrders
             }
           ]}
           actions={[
-            {
-              label: 'Approve Selected',
-              icon: FiCheckCircle,
-              variant: 'primary',
-              onClick: () => {
-                if (selectedOrderIds.size === 0) return;
-                setBulkApproveRemarks('');
-                setBulkActionModal('approve');
-              }
-            },
-            {
-              label: 'Dispatch Selected',
-              icon: FiTruck,
-              variant: 'success',
-              onClick: () => {
-                if (selectedOrderIds.size === 0) return;
-                setBulkActionModal('dispatch');
-              }
-            },
-            {
-              label: 'Reject Selected',
-              icon: FiXCircle,
-              variant: 'danger',
-              onClick: () => {
-                if (selectedOrderIds.size === 0) return;
-                setBulkRejectReason('');
-                setBulkActionModal('reject');
-              }
-            },
+            ...(isAdmin
+              ? [
+                  {
+                    label: 'Approve Selected',
+                    icon: FiCheckCircle,
+                    variant: 'primary',
+                    onClick: () => {
+                      if (selectedOrderIds.size === 0) return;
+                      setBulkApproveRemarks('');
+                      setBulkActionModal('approve');
+                    }
+                  },
+                  {
+                    label: 'Dispatch Selected',
+                    icon: FiTruck,
+                    variant: 'success',
+                    onClick: () => {
+                      if (selectedOrderIds.size === 0) return;
+                      setBulkActionModal('dispatch');
+                    }
+                  },
+                  {
+                    label: 'Reject Selected',
+                    icon: FiXCircle,
+                    variant: 'danger',
+                    onClick: () => {
+                      if (selectedOrderIds.size === 0) return;
+                      setBulkRejectReason('');
+                      setBulkActionModal('reject');
+                    }
+                  }
+                ]
+              : []),
             {
               label: 'Export Selected',
               icon: FiDownload,

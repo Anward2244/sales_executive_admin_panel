@@ -42,8 +42,10 @@ export const AuthProvider = ({ children }) => {
               setUser({ id: decoded.id, _id: decoded.id, role, name, email: decoded.email, token });
             }
 
-            // Silently sync latest admin profile in background to keep avatar/name current
-            api.get('/v1/admin/profile')
+            // Silently sync latest profile in background to keep avatar/name current
+            const decodedRole = (decoded.role || 'ADMIN').toLowerCase();
+            const profileEndpoint = decodedRole === 'admin' ? '/v1/admin/profile' : '/v1/auth/me';
+            api.get(profileEndpoint)
               .then((res) => {
                 const profileData = res.data?.data || res.data?.user || res.data;
                 if (profileData && typeof profileData === 'object') {

@@ -26,7 +26,7 @@ import {
   getFirmOnboardingRequestsApi,
   getUsersApi
 } from '@/api/axios';
-import { isRouteAllowed } from '@/utils/rbac';
+import { isRouteAllowed, getDefaultRouteForRole } from '@/utils/rbac';
 import {
   isBrowserNotificationSupported,
   getNotificationPermission,
@@ -409,8 +409,9 @@ const Layout = () => {
       const currentAccessibleMenus = getAccessibleMenus(userPermissions, user.role);
       const allowed = isRouteAllowed(location.pathname, currentAccessibleMenus, user.role);
       if (!allowed) {
-        console.warn(`Access denied to path: ${location.pathname}. Redirecting to dashboard.`);
-        navigation('/', { replace: true });
+        const fallbackRoute = getDefaultRouteForRole(user.role);
+        console.warn(`Access denied to path: ${location.pathname}. Redirecting to ${fallbackRoute}.`);
+        navigation(fallbackRoute, { replace: true });
       }
     }
   }, [location.pathname, userPermissions, user]);
@@ -638,7 +639,8 @@ const Layout = () => {
     let pollDelay = 15000; // Initial interval: 15s
 
     // RBAC Permission Guard: only poll if user can access firm onboarding
-    const canViewOnboarding = isRouteAllowed('/firms/onboarding', userPermissions, user?.role);
+    const accessibleMenus = getAccessibleMenus(userPermissions, user?.role);
+    const canViewOnboarding = isRouteAllowed('/firms/onboarding', accessibleMenus, user?.role);
     if (!user || !canViewOnboarding) {
       setPendingOnboardingCount(0);
       return;

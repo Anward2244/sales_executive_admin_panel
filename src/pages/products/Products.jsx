@@ -39,6 +39,7 @@ import CustomDropdown from '@/components/ui/CustomDropdown';
 import { BulkActionBar, BatchProgressModal, TableToolbar } from '@/components/ui';
 import { useDisplayPreferences, getDensityStyles } from '@/utils/displayPreferences';
 import { useToast } from '@/context/ToastContext';
+import { useAuth } from '@/context/AuthContext';
 import {
   getProductsApi,
   createProductApi,
@@ -139,6 +140,8 @@ const INITIAL_PRODUCT_FORM = {
 };
 
 const Products = () => {
+  const { user } = useAuth();
+  const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin';
   // Data States
   const [products, setProducts] = useState([]);
   const [companies, setCompanies] = useState([]);
@@ -406,7 +409,8 @@ const Products = () => {
   const filteredProducts = useMemo(() => {
     return products
       .filter((product) => {
-        // Status Filter
+        // Status Filter (Sales Executives only see active catalog products)
+        if (!isAdmin && product.isActive === false) return false;
         if (selectedStatusFilter === 'ACTIVE' && !product.isActive) return false;
         if (selectedStatusFilter === 'INACTIVE' && product.isActive) return false;
 
@@ -2286,6 +2290,8 @@ const Products = () => {
 
               {isActionsOpen && (
                 <div className="absolute left-0 mt-2 w-64 bg-white/20 dark:bg-slate-900 backdrop-blur-md border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl p-1.5 z-50 animate-in fade-in slide-from-top-2 duration-150">
+                  {isAdmin && (
+                    <>
                   {/* Option 1: Import Products via Excel */}
                   <button
                     type="button"
@@ -2381,6 +2387,8 @@ const Products = () => {
                   </button>
 
                   <div className="my-1 border-t border-slate-100 dark:border-white/5" />
+                    </>
+                  )}
 
                   {/* Option 3: Export Catalog CSV */}
                   <button
@@ -2409,6 +2417,7 @@ const Products = () => {
             </div>
 
             {/* Add Product Button */}
+            {isAdmin && (
             <button
               type="button"
               onClick={handleOpenAdd}
@@ -2417,8 +2426,10 @@ const Products = () => {
               <FiPlus className="text-xs" />
               <span>Add Product</span>
             </button>
+            )}
 
             {/* Bulk Operations Toggle Button */}
+            {isAdmin && (
             <button
               type="button"
               onClick={() => {
@@ -2438,6 +2449,7 @@ const Products = () => {
                 </span>
               )}
             </button>
+            )}
           </div>
 
           {/* Right Controls: Filters Toggle, Sort & Reset */}
@@ -2561,6 +2573,7 @@ const Products = () => {
               )}
 
               {/* Status Filter */}
+              {isAdmin && (
               <div className="min-w-[110px] flex-1 sm:flex-initial">
                 <CustomDropdown
                   value={selectedStatusFilter}
@@ -2573,6 +2586,7 @@ const Products = () => {
                   statusColor="!px-2.5 !py-1 text-xs font-semibold rounded-lg bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200"
                 />
               </div>
+              )}
             </div>
           </div>
         </div>
@@ -2944,6 +2958,8 @@ const Products = () => {
                             >
                               <FiEye className="text-base" />
                             </button>
+                            {isAdmin && (
+                              <>
                             <button
                               type="button"
                               onClick={(e) => handleOpenEdit(product, e)}
@@ -2963,6 +2979,8 @@ const Products = () => {
                             >
                               <FiTrash2 className="text-sm" />
                             </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       )}
@@ -3121,6 +3139,7 @@ const Products = () => {
                           <FiEye className="text-[11px]" />
                           <span>Overview</span>
                         </button>
+                        {isAdmin && (
                         <button
                           type="button"
                           onClick={() => {
@@ -3135,6 +3154,7 @@ const Products = () => {
                           <FiEdit2 className="text-[11px]" />
                           <span>Edit Details</span>
                         </button>
+                        )}
                       </div>
 
                       {/* Stepper Navigation */}
@@ -3254,6 +3274,7 @@ const Products = () => {
                             </span>
                           </div>
 
+                          {isAdmin && (
                           <button
                             type="button"
                             onClick={handleAddVariantInDrawer}
@@ -3262,6 +3283,7 @@ const Products = () => {
                             <FiPlus className="text-[10px]" />
                             <span>Add Variant</span>
                           </button>
+                          )}
                         </div>
 
                         {Array.isArray(drawerProduct.variants) && drawerProduct.variants.length > 0 ? (
@@ -3300,6 +3322,8 @@ const Products = () => {
                                       >
                                         {variant.isActive !== false ? 'Active' : 'Inactive'}
                                       </span>
+                                      {isAdmin && (
+                                        <>
                                       <button
                                         type="button"
                                         onClick={() => handleEditVariantInDrawer(vIdx)}
@@ -3316,6 +3340,8 @@ const Products = () => {
                                       >
                                         <FiTrash2 size={12} />
                                       </button>
+                                        </>
+                                      )}
                                     </div>
                                   </div>
 
@@ -4290,6 +4316,7 @@ const Products = () => {
                       >
                         Close
                       </button>
+                      {isAdmin && (
                       <button
                         type="button"
                         onClick={() => {
@@ -4301,6 +4328,7 @@ const Products = () => {
                         <FiEdit2 className="text-[11px]" />
                         <span>Edit Product</span>
                       </button>
+                      )}
                     </>
                   ) : (
                     <>
