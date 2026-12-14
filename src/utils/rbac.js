@@ -79,6 +79,8 @@ export const isRouteAllowed = (path, userMenus = [], userRole = '') => {
     checkPath = '/notifications';
   } else if (path.startsWith('/brand-routings')) {
     checkPath = '/brand-routings';
+  } else if (path.startsWith('/brands')) {
+    checkPath = '/brands';
   } else if (path.startsWith('/purchase-orders') || path.startsWith('/purchaseOrders') || path.startsWith('/orders')) {
     checkPath = '/purchase-orders';
   }

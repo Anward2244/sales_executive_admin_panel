@@ -1,7 +1,7 @@
 import { 
   FiHome, FiGrid, FiBriefcase, FiServer, 
   FiBell, FiBox, FiShoppingCart, FiPieChart, FiUsers, FiSettings,
-  FiUserCheck, FiList, FiMail, FiGitBranch, FiUserPlus
+  FiUserCheck, FiList, FiMail, FiGitBranch, FiUserPlus, FiTag
 } from 'react-icons/fi';
 import { filterAccessibleMenus } from '../utils/rbac';
 
@@ -22,7 +22,16 @@ const PAGES = {
   COMPANIES: { path: '/companies', name: 'Companies', icon: FiBriefcase, roles: ['admin'] },
   CATEGORIES: { path: '/categories', name: 'Categories', icon: FiGrid, roles: ['admin', 'sales_executive'], permission: 'categories_view' },
   PRODUCTS: { path: '/products', name: 'Products', icon: FiBox, roles: ['admin', 'sales_executive'], permission: 'products_view' },
-  BRAND_ROUTINGS: { path: '/brand-routings', name: 'Brand Routings', icon: FiGitBranch, roles: ['admin'] },
+  BRANDS: {
+    path: '/brands',
+    name: 'Brands',
+    icon: FiTag,
+    roles: ['admin'],
+    subMenus: [
+      { path: '/brands', name: 'All Brands', icon: FiList, roles: ['admin'] },
+      { path: '/brand-routings', name: 'Brand Routings', icon: FiGitBranch, roles: ['admin'] },
+    ]
+  },
   PURCHASE_ORDERS: { path: '/purchase-orders', name: 'Purchase Orders', icon: FiShoppingCart, roles: ['admin', 'sales_executive'], permission: 'orders_view' },
   NOTIFICATIONS: {
     path: '/notifications',
@@ -44,7 +53,7 @@ export const getAccessibleMenus = (userPermissions = [], userRole = '') => {
     PAGES.USERS,
     PAGES.FIRMS,
     PAGES.COMPANIES,
-    PAGES.BRAND_ROUTINGS,
+    PAGES.BRANDS,
     PAGES.CATEGORIES,
     PAGES.PRODUCTS,
     PAGES.PURCHASE_ORDERS,

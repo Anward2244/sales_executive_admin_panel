@@ -1,17 +1,20 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   FiGrid, FiPlus, FiEdit2, FiTrash2, FiSave, FiX,
   FiAlertCircle, FiCheckCircle, FiTag, FiLoader,
-  FiSearch, FiRefreshCcw, FiInfo, FiLayers, FiCheck
+  FiSearch, FiRefreshCcw, FiInfo, FiLayers, FiCheck,
+  FiMove, FiArrowUp, FiArrowDown, FiSliders
 } from 'react-icons/fi';
 import {
-  api,
   getCategoryApi,
   createCategoryApi,
   getCategoryByIdApi,
   updateCategoryApi,
-  deleteCategoryApi
+  deleteCategoryApi,
+  reorderCategoriesApi,
+  patchReorderCategoriesApi,
+  getProductsApi
 } from '@/api/axios';
 import { formatDateTimeDDMMYYYY } from '@/utils/dateUtils';
 import CopyButton from '@/components/ui/CopyButton';
@@ -32,8 +35,19 @@ const INITIAL_FORM_STATE = {
   isActive: true
 };
 
+const getCategoryId = (category) => category?._id || category?.id || '';
+
+const sortCategoriesByOrder = (list) => {
+  return [...list].sort((a, b) => {
+    const orderA = typeof a?.displayOrder === 'number' ? a.displayOrder : Number.MAX_SAFE_INTEGER;
+    const orderB = typeof b?.displayOrder === 'number' ? b.displayOrder : Number.MAX_SAFE_INTEGER;
+    if (orderA !== orderB) return orderA - orderB;
+    return 0;
+  });
+};
+
 const Categories = () => {
-  const { user } = useAuth();
+  const { user } = useAuth() || {};
   const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin';
   const [categories, setCategories] = useState([]);
   const [paginationMeta, setPaginationMeta] = useState(null);
@@ -64,6 +78,80 @@ const Categories = () => {
   const [categoryToDelete, setCategoryToDelete] = useState(null);
   const [typedConfirmName, setTypedConfirmName] = useState('');
 
+  // Reorder Mode State
+  const [isReorderMode, setIsReorderMode] = useState(false);
+  const [reorderList, setReorderList] = useState([]);
+  const [isSavingOrder, setIsSavingOrder] = useState(false);
+  const [draggedIndex, setDraggedIndex] = useState(null);
+  const [dragOverIndex, setDragOverIndex] = useState(null);
+  const tableContainerRef = useRef(null);
+  const dragClientYRef = useRef(null);
+
+  // Auto-scroll page / scrollable container when dragging near top or bottom viewport edges
+  useEffect(() => {
+    if (!isReorderMode || draggedIndex === null) {
+      dragClientYRef.current = null;
+      return;
+    }
+
+    const findScrollParent = (el) => {
+      let current = el?.parentElement;
+      while (current) {
+        const style = window.getComputedStyle(current);
+        const overflowY = style.overflowY;
+        if ((overflowY === 'auto' || overflowY === 'scroll') && current.scrollHeight > current.clientHeight) {
+          return current;
+        }
+        current = current.parentElement;
+      }
+      return null;
+    };
+
+    const handleDocumentDragOver = (e) => {
+      dragClientYRef.current = e.clientY;
+    };
+
+    document.addEventListener('dragover', handleDocumentDragOver);
+
+    let frameId = null;
+    const stepScroll = () => {
+      const y = dragClientYRef.current;
+      if (typeof y === 'number') {
+        const threshold = 110;
+        const maxSpeed = 18;
+        let delta = 0;
+
+        if (y < threshold) {
+          delta = -Math.max(4, Math.round(((threshold - y) / threshold) * maxSpeed));
+        } else if (y > window.innerHeight - threshold) {
+          delta = Math.max(4, Math.round(((y - (window.innerHeight - threshold)) / threshold) * maxSpeed));
+        }
+
+        if (delta !== 0) {
+          const scrollParent = findScrollParent(tableContainerRef.current);
+          if (scrollParent) {
+            const prevTop = scrollParent.scrollTop;
+            scrollParent.scrollTop += delta;
+            if (scrollParent.scrollTop === prevTop) {
+              window.scrollBy(0, delta);
+            }
+          } else {
+            window.scrollBy(0, delta);
+          }
+        }
+      }
+      frameId = requestAnimationFrame(stepScroll);
+    };
+
+    frameId = requestAnimationFrame(stepScroll);
+
+    return () => {
+      document.removeEventListener('dragover', handleDocumentDragOver);
+      if (frameId !== null) cancelAnimationFrame(frameId);
+      dragClientYRef.current = null;
+    };
+  }, [isReorderMode, draggedIndex]);
+
   const showToast = useCallback((type, message) => {
     if (type === 'success') {
       toast.success(message);
@@ -85,7 +173,7 @@ const Categories = () => {
     try {
       const [categoryResponse, productsResponse] = await Promise.all([
         getCategoryApi(),
-        api.get('/products/').catch(() => ({ data: [] }))
+        getProductsApi().catch(() => ({ data: [] }))
       ]);
 
       const resData = categoryResponse?.data || {};
@@ -95,7 +183,7 @@ const Categories = () => {
           ? resData
           : [];
 
-      setCategories(list);
+      setCategories(sortCategoriesByOrder(list));
       if (resData.meta) {
         setPaginationMeta(resData.meta);
       }
@@ -271,6 +359,111 @@ const Categories = () => {
     } catch (err) {
       console.error('Failed to delete category:', err);
       showToast('error', err.response?.data?.message || 'Failed to delete category.');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  // Reorder Mode Handlers (PUT /categories/reorder & PATCH /categories/reorder)
+  const enterReorderMode = () => {
+    setIsFormOpen(false);
+    cancelEdit();
+    setReorderList(sortCategoriesByOrder(categories));
+    setIsReorderMode(true);
+    setDraggedIndex(null);
+    setDragOverIndex(null);
+  };
+
+  const cancelReorderMode = () => {
+    setIsReorderMode(false);
+    setReorderList([]);
+    setDraggedIndex(null);
+    setDragOverIndex(null);
+  };
+
+  const moveCategoryInOrder = (fromIndex, toIndex) => {
+    setReorderList((prev) => {
+      if (
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= prev.length ||
+        toIndex >= prev.length ||
+        fromIndex === toIndex
+      ) {
+        return prev;
+      }
+      const next = [...prev];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next.map((item, idx) => ({ ...item, displayOrder: idx }));
+    });
+  };
+
+  const handleToggleReorderItemActive = (categoryId) => {
+    setReorderList((prev) =>
+      prev.map((cat) =>
+        getCategoryId(cat) === categoryId
+          ? { ...cat, isActive: cat.isActive === false }
+          : cat
+      )
+    );
+  };
+
+  const handleSaveReorder = async () => {
+    if (!reorderList.length) return;
+    setIsSavingOrder(true);
+    try {
+      const orderedIds = reorderList.map((cat) => getCategoryId(cat)).filter(Boolean);
+      const items = reorderList.map((cat, idx) => ({
+        id: getCategoryId(cat),
+        displayOrder: idx,
+        isActive: cat.isActive !== false
+      }));
+
+      await reorderCategoriesApi({ orderedIds, items });
+      showToast('success', 'Category order updated successfully.');
+      setIsReorderMode(false);
+      setReorderList([]);
+      await fetchCategories(true);
+    } catch (err) {
+      console.error('Failed to reorder categories:', err);
+      showToast('error', err.response?.data?.message || 'Failed to save category order.');
+    } finally {
+      setIsSavingOrder(false);
+    }
+  };
+
+  const handleQuickStatusToggle = async (category) => {
+    const targetId = getCategoryId(category);
+    if (!targetId) return;
+
+    const sorted = sortCategoriesByOrder(categories);
+    const currentIndex = sorted.findIndex((c) => getCategoryId(c) === targetId);
+    const nextIsActive = category.isActive === false;
+    const orderedIds = sorted.map((c) => getCategoryId(c)).filter(Boolean);
+    const items = [
+      {
+        id: targetId,
+        displayOrder: typeof category.displayOrder === 'number' ? category.displayOrder : Math.max(currentIndex, 0),
+        isActive: nextIsActive
+      }
+    ];
+
+    setActionLoadingId(targetId);
+    try {
+      await patchReorderCategoriesApi({ orderedIds, items });
+      setCategories((prev) =>
+        prev.map((c) =>
+          getCategoryId(c) === targetId ? { ...c, isActive: nextIsActive } : c
+        )
+      );
+      showToast(
+        'success',
+        `Category "${category.name}" marked as ${nextIsActive ? 'Active' : 'Inactive'}.`
+      );
+    } catch (err) {
+      console.error('Failed to toggle category status:', err);
+      showToast('error', err.response?.data?.message || 'Failed to update category status.');
     } finally {
       setActionLoadingId(null);
     }
@@ -568,47 +761,106 @@ const Categories = () => {
               />
             </div>
 
-            {/* New / Edit Category Toggle Button */}
-            <button
-              type="button"
-              onClick={toggleForm}
-              className={`flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 text-xs font-bold rounded-xl sm:rounded-full border transition-all cursor-pointer shadow-xs shrink-0 ${
-                isFormOpen
-                  ? editingId
+            {/* Action Buttons: Reorder & New/Edit Category */}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={isReorderMode ? cancelReorderMode : enterReorderMode}
+                disabled={loading || categories.length === 0 || isSavingOrder}
+                className={`flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 text-xs font-bold rounded-xl sm:rounded-full border transition-all cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed ${
+                  isReorderMode
                     ? 'bg-amber-600 text-white border-amber-600 shadow-amber-500/20'
-                    : 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20'
-                  : 'bg-white/80 dark:bg-slate-900/80 border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:text-blue-600 hover:border-blue-500/30'
-              }`}
-              title={isFormOpen ? 'Hide category form' : editingId ? 'Edit category form' : 'Open category form'}
-            >
-              {isFormOpen ? (
-                <>
-                  <FiX className="text-sm" />
-                  <span>Hide Form</span>
-                </>
-              ) : editingId ? (
-                <>
-                  <FiEdit2 className="text-sm" />
-                  <span>Edit Category</span>
-                </>
-              ) : (
-                <>
-                  <FiPlus className="text-sm" />
-                  <span>New Category</span>
-                </>
-              )}
-            </button>
+                    : 'bg-white/80 dark:bg-slate-900/80 border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:text-blue-600 hover:border-blue-500/30'
+                }`}
+                title={isReorderMode ? 'Exit reorder mode' : 'Reorder categories'}
+              >
+                <FiSliders className="text-sm" />
+                <span>{isReorderMode ? 'Exit Reorder' : 'Reorder'}</span>
+              </button>
+
+              {/* New / Edit Category Toggle Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (isReorderMode) cancelReorderMode();
+                  toggleForm();
+                }}
+                className={`flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 text-xs font-bold rounded-xl sm:rounded-full border transition-all cursor-pointer shadow-xs shrink-0 ${
+                  isFormOpen
+                    ? editingId
+                      ? 'bg-amber-600 text-white border-amber-600 shadow-amber-500/20'
+                      : 'bg-blue-600 text-white border-blue-600 shadow-blue-500/20'
+                    : 'bg-white/80 dark:bg-slate-900/80 border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:text-blue-600 hover:border-blue-500/30'
+                }`}
+                title={isFormOpen ? 'Hide category form' : editingId ? 'Edit category form' : 'Open category form'}
+              >
+                {isFormOpen ? (
+                  <>
+                    <FiX className="text-sm" />
+                    <span>Hide Form</span>
+                  </>
+                ) : editingId ? (
+                  <>
+                    <FiEdit2 className="text-sm" />
+                    <span>Edit Category</span>
+                  </>
+                ) : (
+                  <>
+                    <FiPlus className="text-sm" />
+                    <span>New Category</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
           )}
 
+          {/* Reorder Mode Banner */}
+          {isAdmin && isReorderMode && (
+            <div className="sticky top-2 z-20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-amber-50/95 dark:bg-amber-950/85 backdrop-blur-md border border-amber-200/80 dark:border-amber-500/30 shadow-md">
+              <div className="flex items-center gap-2.5 text-xs text-amber-800 dark:text-amber-200">
+                <FiMove className="text-base shrink-0 text-amber-600 dark:text-amber-400" />
+                <span>
+                  <strong>Reorder Mode:</strong> Drag rows (auto-scrolls near top/bottom), use arrows, or type a position number, then save.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 w-full sm:w-auto justify-end shrink-0">
+                <button
+                  type="button"
+                  onClick={cancelReorderMode}
+                  disabled={isSavingOrder}
+                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 transition-all cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveReorder}
+                  disabled={isSavingOrder}
+                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-600/20 transition-all cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingOrder ? (
+                    <FiLoader className="animate-spin text-sm" />
+                  ) : (
+                    <FiSave className="text-sm" />
+                  )}
+                  <span>{isSavingOrder ? 'Saving Order...' : 'Save Order'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Table Container */}
-          <div className="bg-white/40 dark:bg-slate-900/60 backdrop-blur-xl rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-xl overflow-hidden">
+          <div
+            ref={tableContainerRef}
+            className="bg-white/40 dark:bg-slate-900/60 backdrop-blur-xl rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-xl overflow-hidden"
+          >
             <div className="overflow-x-auto custom-scrollbar">
               <table className="w-full text-left border-collapse whitespace-nowrap">
                 <thead>
                   <tr className="bg-slate-50/70 dark:bg-white/2 border-b border-slate-200/80 dark:border-white/10">
                     <th className="px-4 py-3.5 text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider w-12 text-center">
-                      S.No.
+                      {isReorderMode ? 'Order' : 'S.No.'}
                     </th>
                     <th className="px-5 py-3.5 text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                       Category & Code
@@ -637,20 +889,104 @@ const Categories = () => {
                     Array.from({ length: 6 }).map((_, idx) => (
                       <TableRowSkeleton key={idx} cols={7} />
                     ))
-                  ) : currentCategories.length > 0 ? (
-                    currentCategories.map((category, index) => {
-                      const isRowEditing = editingId === category._id;
-                      const productCount = categoryCounts[category._id] || 0;
+                  ) : (isReorderMode ? reorderList : currentCategories).length > 0 ? (
+                    (isReorderMode ? reorderList : currentCategories).map((category, index) => {
+                      const catId = getCategoryId(category);
+                      const isRowEditing = editingId === catId;
+                      const productCount = categoryCounts[catId] || 0;
+                      const isDragging = isReorderMode && draggedIndex === index;
+                      const isDragOver = isReorderMode && dragOverIndex === index && draggedIndex !== index;
 
                       return (
                         <tr
-                          key={category._id || index}
-                          className={`hover:bg-slate-50/50 dark:hover:bg-white/[0.02] transition-colors ${isRowEditing ? 'bg-blue-50/50 dark:bg-blue-900/10' : ''
-                            }`}
+                          key={catId || index}
+                          draggable={isReorderMode}
+                          onDragStart={(e) => {
+                            if (!isReorderMode) return;
+                            setDraggedIndex(index);
+                            e.dataTransfer.effectAllowed = 'move';
+                          }}
+                          onDragOver={(e) => {
+                            if (!isReorderMode) return;
+                            e.preventDefault();
+                            if (dragOverIndex !== index) {
+                              setDragOverIndex(index);
+                            }
+                          }}
+                          onDrop={(e) => {
+                            if (!isReorderMode) return;
+                            e.preventDefault();
+                            if (draggedIndex !== null && draggedIndex !== index) {
+                              moveCategoryInOrder(draggedIndex, index);
+                            }
+                            setDraggedIndex(null);
+                            setDragOverIndex(null);
+                          }}
+                          onDragEnd={() => {
+                            setDraggedIndex(null);
+                            setDragOverIndex(null);
+                          }}
+                          className={`hover:bg-slate-50/50 dark:hover:bg-white/[0.02] transition-colors ${
+                            isRowEditing ? 'bg-blue-50/50 dark:bg-blue-900/10' : ''
+                          } ${isReorderMode ? 'cursor-grab active:cursor-grabbing' : ''} ${
+                            isDragging ? 'opacity-40 bg-amber-50/50 dark:bg-amber-900/10' : ''
+                          } ${isDragOver ? 'border-t-2 border-t-blue-500 bg-blue-50/30 dark:bg-blue-900/10' : ''}`}
                         >
-                          {/* S.No */}
+                          {/* S.No / Reorder Controls */}
                           <td className="px-4 py-3 text-center text-slate-500 dark:text-slate-400 font-mono font-medium">
-                            {indexOfFirstItem + index + 1}
+                            {isReorderMode ? (
+                              <div className="flex items-center justify-center gap-1.5">
+                                <FiMove className="text-slate-400 shrink-0" title="Drag to reorder" />
+                                <input
+                                  key={`${catId}-${index}`}
+                                  type="number"
+                                  min={1}
+                                  max={reorderList.length}
+                                  defaultValue={index + 1}
+                                  disabled={isSavingOrder}
+                                  onBlur={(e) => {
+                                    const parsed = parseInt(e.target.value, 10);
+                                    if (!Number.isNaN(parsed)) {
+                                      const clamped = Math.max(1, Math.min(reorderList.length, parsed)) - 1;
+                                      if (clamped !== index) {
+                                        moveCategoryInOrder(index, clamped);
+                                      }
+                                    } else {
+                                      e.target.value = String(index + 1);
+                                    }
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.currentTarget.blur();
+                                    }
+                                  }}
+                                  className="w-11 px-1 py-0.5 text-center text-xs font-bold text-slate-700 dark:text-slate-200 bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                                  title="Type position number and press Enter"
+                                />
+                                <div className="flex flex-col">
+                                  <button
+                                    type="button"
+                                    onClick={() => moveCategoryInOrder(index, index - 1)}
+                                    disabled={index === 0 || isSavingOrder}
+                                    className="p-0.5 text-slate-400 hover:text-blue-600 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                                    title="Move up"
+                                  >
+                                    <FiArrowUp size={12} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => moveCategoryInOrder(index, index + 1)}
+                                    disabled={index === reorderList.length - 1 || isSavingOrder}
+                                    className="p-0.5 text-slate-400 hover:text-blue-600 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                                    title="Move down"
+                                  >
+                                    <FiArrowDown size={12} />
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              indexOfFirstItem + index + 1
+                            )}
                           </td>
 
                           {/* Category Name & Code */}
@@ -690,18 +1026,53 @@ const Categories = () => {
 
                           {/* Status */}
                           <td className="px-4 py-3 text-center">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${category.isActive !== false
-                                  ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20'
-                                  : 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-500/20'
+                            {isAdmin ? (
+                              <button
+                                type="button"
+                                disabled={actionLoadingId === catId || isSavingOrder}
+                                onClick={() =>
+                                  isReorderMode
+                                    ? handleToggleReorderItemActive(catId)
+                                    : handleQuickStatusToggle(category)
+                                }
+                                title={
+                                  isReorderMode
+                                    ? 'Toggle active status for reorder'
+                                    : 'Click to toggle active status'
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-all cursor-pointer disabled:opacity-50 ${
+                                  category.isActive !== false
+                                    ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20 hover:bg-emerald-100 dark:hover:bg-emerald-500/20'
+                                    : 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-500/20 hover:bg-rose-100 dark:hover:bg-rose-500/20'
                                 }`}
-                            >
+                              >
+                                {actionLoadingId === catId ? (
+                                  <FiLoader className="w-2.5 h-2.5 animate-spin" />
+                                ) : (
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full ${
+                                      category.isActive !== false ? 'bg-emerald-500' : 'bg-rose-500'
+                                    }`}
+                                  />
+                                )}
+                                <span>{category.isActive !== false ? 'ACTIVE' : 'INACTIVE'}</span>
+                              </button>
+                            ) : (
                               <span
-                                className={`w-1.5 h-1.5 rounded-full ${category.isActive !== false ? 'bg-emerald-500' : 'bg-rose-500'
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  category.isActive !== false
+                                    ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20'
+                                    : 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-500/20'
+                                }`}
+                              >
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${
+                                    category.isActive !== false ? 'bg-emerald-500' : 'bg-rose-500'
                                   }`}
-                              />
-                              <span>{category.isActive !== false ? 'ACTIVE' : 'INACTIVE'}</span>
-                            </span>
+                                />
+                                <span>{category.isActive !== false ? 'ACTIVE' : 'INACTIVE'}</span>
+                              </span>
+                            )}
                           </td>
 
                           {/* Timestamps */}
@@ -779,7 +1150,7 @@ const Categories = () => {
             </div>
 
             {/* Pagination Footer */}
-            {!loading && filteredCategories.length > 0 && (
+            {!loading && !isReorderMode && filteredCategories.length > 0 && (
               <div className="p-4 border-t border-slate-200/80 dark:border-white/10 flex flex-col sm:flex-row justify-between items-center gap-3 bg-slate-50/50 dark:bg-white/[0.01]">
                 <span className="text-xs text-slate-500 dark:text-slate-400">
                   Showing <strong className="text-slate-800 dark:text-white">{indexOfFirstItem + 1}</strong> to{' '}

@@ -891,9 +891,9 @@ const SalesExecutiveDashboard = () => {
                   <span>Orders</span>
                 </button>
               </div>
-              <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 hidden sm:inline">
+              {/* <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 hidden sm:inline">
                 Click legend to toggle series
-              </span>
+              </span> */}
             </div>
 
             <div className="pt-2 px-5 min-h-[320px] relative group/chart">

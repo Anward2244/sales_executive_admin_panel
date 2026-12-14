@@ -1455,9 +1455,9 @@ const AdminDashboard = () => {
                   <span>Orders</span>
                 </button>
               </div>
-              <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 hidden sm:inline">
+              {/* <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 hidden sm:inline">
                 Click legend to toggle series
-              </span>
+              </span> */}
             </div>
 
             {/* Chart Canvas with Floating Side Navigation Chevrons */}

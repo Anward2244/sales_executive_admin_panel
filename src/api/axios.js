@@ -609,6 +609,120 @@ export const deleteCategoryApi = async (id) => {
   }
 };
 
+export const reorderCategoriesApi = async (reorderData) => {
+  try {
+    return await api.put('/v1/categories/reorder', reorderData);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.put('/categories/reorder', reorderData);
+    }
+    throw err;
+  }
+};
+
+export const patchReorderCategoriesApi = async (reorderData) => {
+  try {
+    return await api.patch('/v1/categories/reorder', reorderData);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch('/categories/reorder', reorderData);
+    }
+    throw err;
+  }
+};
+
+export const getBrandsApi = async (params = {}) => {
+  return fetchAllPages('/v1/brands', '/brands', params);
+};
+
+export const createBrandApi = async (brandData) => {
+  try {
+    return await api.post('/v1/brands', brandData);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/brands', brandData);
+    }
+    throw err;
+  }
+};
+
+export const syncBrandsApi = async () => {
+  try {
+    return await api.post('/v1/brands/sync');
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/brands/sync');
+    }
+    throw err;
+  }
+};
+
+export const reorderBrandsApi = async (reorderData) => {
+  try {
+    return await api.put('/v1/brands/reorder', reorderData);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.put('/brands/reorder', reorderData);
+    }
+    throw err;
+  }
+};
+
+export const patchReorderBrandsApi = async (reorderData) => {
+  try {
+    return await api.patch('/v1/brands/reorder', reorderData);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch('/brands/reorder', reorderData);
+    }
+    throw err;
+  }
+};
+
+export const getBrandByIdApi = async (id) => {
+  try {
+    return await api.get(`/v1/brands/${id}`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get(`/brands/${id}`);
+    }
+    throw err;
+  }
+};
+
+export const updateBrandApi = async (id, brandData) => {
+  try {
+    return await api.put(`/v1/brands/${id}`, brandData);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.put(`/brands/${id}`, brandData);
+    }
+    throw err;
+  }
+};
+
+export const patchBrandApi = async (id, brandData) => {
+  try {
+    return await api.patch(`/v1/brands/${id}`, brandData);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch(`/brands/${id}`, brandData);
+    }
+    throw err;
+  }
+};
+
+export const deleteBrandApi = async (id) => {
+  try {
+    return await api.delete(`/v1/brands/${id}`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.delete(`/brands/${id}`);
+    }
+    throw err;
+  }
+};
+
 export const getProductsApi = async (params = {}) => {
   return fetchAllPages('/v1/products', '/products', params);
 };
