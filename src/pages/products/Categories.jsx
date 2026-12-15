@@ -197,9 +197,14 @@ const Categories = () => {
 
       const counts = {};
       rawProducts.forEach((prod) => {
-        const catId = prod?.category?._id || prod?.category || prod?.categoryId;
+        const catRef = prod?.categoryId || prod?.category;
+        const catId =
+          catRef && typeof catRef === 'object'
+            ? catRef._id || catRef.id || ''
+            : catRef;
         if (catId) {
-          counts[catId] = (counts[catId] || 0) + 1;
+          const key = String(catId);
+          counts[key] = (counts[key] || 0) + 1;
         }
       });
       setCategoryCounts(counts);

@@ -31,8 +31,7 @@ import {
   FiChevronLeft,
   FiChevronRight,
   FiChevronDown,
-  FiCheck,
-  FiList
+  FiCheck
 } from 'react-icons/fi';
 import PageHeader from '@/components/ui/PageHeader';
 import Skeleton from '@/components/ui/Skeleton';
@@ -181,8 +180,6 @@ const Reports = () => {
   const [isDrawerClosing, setIsDrawerClosing] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportFormat, setExportFormat] = useState('csv'); // 'csv' | 'xlsx'
-  const [productViewMode, setProductViewMode] = useState('chart'); // 'chart' | 'table'
-  const [productMenuOpen, setProductMenuOpen] = useState(false);
   const [catalogProducts, setCatalogProducts] = useState([]);
   const [catalogCategories, setCatalogCategories] = useState([]);
   const [catalogBrandMatrix, setCatalogBrandMatrix] = useState([]);
@@ -723,28 +720,7 @@ const Reports = () => {
     return [];
   }, [rangeFilteredOrders, reportData?.productPerformance]);
 
-  // Product Sales Performance Pagination
   const { preferences: displayPrefs } = useDisplayPreferences();
-  const [productPage, setProductPage] = useState(1);
-  const productRowsPerPage = displayPrefs.rowsPerPage || 10;
-
-  const totalProductPages = Math.ceil(productPerformance.length / productRowsPerPage) || 1;
-  const indexOfLastProduct = productPage * productRowsPerPage;
-  const indexOfFirstProduct = indexOfLastProduct - productRowsPerPage;
-  const paginatedProductPerformance = useMemo(() => {
-    return productPerformance.slice(indexOfFirstProduct, indexOfLastProduct);
-  }, [productPerformance, indexOfFirstProduct, indexOfLastProduct]);
-
-  useEffect(() => {
-    if (productPage > totalProductPages && totalProductPages > 0) {
-      setProductPage(1);
-    }
-  }, [totalProductPages, productPage]);
-
-  // Reset product page when report range or data changes
-  useEffect(() => {
-    setProductPage(1);
-  }, [selectedRange, reportData]);
 
   // Total quantity sold across all products
   const totalUnitsSold = useMemo(() => {
@@ -1465,100 +1441,16 @@ const Reports = () => {
               </p>
             </div>
           </div>
-          {/* View Mode & Actions Dropdown */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setProductMenuOpen((prev) => !prev)}
-              className="flex items-center gap-2 px-3.5 py-2 bg-slate-100 hover:bg-slate-200/80 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold border border-slate-200/80 dark:border-white/10 transition-all cursor-pointer shadow-xs active:scale-95"
-            >
-              {productViewMode === 'chart' ? (
-                <>
-                  <FiBarChart2 className="text-purple-600 dark:text-purple-400 text-xs" />
-                  <span>Chart</span>
-                </>
-              ) : (
-                <>
-                  <FiList className="text-purple-600 dark:text-purple-400 text-xs" />
-                  <span>Table</span>
-                </>
-              )}
-              <FiChevronDown
-                className={`text-xs text-slate-400 transition-transform duration-200 ${
-                  productMenuOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-
-            {productMenuOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-30"
-                  onClick={() => setProductMenuOpen(false)}
-                />
-                <div className="absolute right-0 mt-2 w-52 bg-white/40 dark:bg-slate-900/50 backdrop-blur-md rounded-2xl shadow-xl border border-slate-200 dark:border-white/10 py-1.5 z-40 animate-in fade-in slide-in-from-top-2 duration-150">
-                  <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    View Mode
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProductViewMode('chart');
-                      setProductMenuOpen(false);
-                    }}
-                    className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
-                      productViewMode === 'chart'
-                        ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400 font-bold'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <FiBarChart2 className="text-xs text-purple-500" />
-                      <span>Chart View</span>
-                    </div>
-                    {productViewMode === 'chart' && <FiCheck className="text-xs text-purple-600 dark:text-purple-400" />}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProductViewMode('table');
-                      setProductMenuOpen(false);
-                    }}
-                    className={`w-full text-left px-3.5 py-2 text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
-                      productViewMode === 'table'
-                        ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400 font-bold'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <FiList className="text-xs text-purple-500" />
-                      <span>Table View</span>
-                    </div>
-                    {productViewMode === 'table' && <FiCheck className="text-xs text-purple-600 dark:text-purple-400" />}
-                  </button>
-
-                  <div className="h-px bg-slate-200/70 dark:bg-white/10 my-1" />
-
-                  <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Actions
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleExportProducts('csv');
-                      setProductMenuOpen(false);
-                    }}
-                    disabled={productPerformance.length === 0}
-                    className="w-full text-left px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-blue-900/20 hover:text-blue-600 dark:hover:text-blue-400 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <FiDownload className="text-xs text-blue-500" />
-                    <span>Export CSV (.csv)</span>
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
+          {/* Export CSV Action */}
+          <button
+            type="button"
+            onClick={() => handleExportProducts('csv')}
+            disabled={productPerformance.length === 0}
+            className="flex items-center gap-2 px-3.5 py-2 bg-slate-100 hover:bg-slate-200/80 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold border border-slate-200/80 dark:border-white/10 transition-all cursor-pointer shadow-xs active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <FiDownload className="text-xs text-blue-500" />
+            <span>Export CSV</span>
+          </button>
         </div>
 
         {loading ? (
@@ -1571,7 +1463,7 @@ const Reports = () => {
           <div className="py-16 text-center text-slate-400 text-sm">
             No product performance records found.
           </div>
-        ) : productViewMode === 'chart' ? (
+        ) : (
           <ProductPerformanceChart
             productPerformance={productPerformance}
             totalRevenue={summary.totalRevenue}
@@ -1580,235 +1472,6 @@ const Reports = () => {
             isDark={isDark}
             loading={loading}
           />
-        ) : (
-          <div className="flex-1 flex flex-col justify-between overflow-hidden">
-            <div className="overflow-auto max-h-[420px] custom-scrollbar">
-              <table className="w-full text-left text-sm whitespace-nowrap min-w-[1100px]">
-                <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-md text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider border-b border-slate-200/60 dark:border-white/5 select-none">
-                  <tr>
-                    <th className="py-3.5 px-4 w-14 text-center">S.No</th>
-                    <th className="py-3.5 px-4 min-w-[240px]">Product Details</th>
-                    <th className="py-3.5 px-4 text-center">Orders</th>
-                    <th className="py-3.5 px-4 text-center">Units Sold</th>
-                    <th className="py-3.5 px-4 text-right">Avg Unit Price</th>
-                    <th className="py-3.5 px-4 text-right">Total Revenue</th>
-                    <th className="py-3.5 px-4 text-center">Volume Share</th>
-                    <th className="py-3.5 px-4 text-right w-44">Revenue Share</th>
-                    <th className="py-3.5 px-4 text-center">Sales Velocity</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200/60 dark:divide-white/5">
-                  {paginatedProductPerformance.map((product, index) => {
-                    const rev = Number(product.totalRevenue) || 0;
-                    const totalRev = Number(summary.totalRevenue) || 1;
-                    const sharePct = Math.min(100, ((rev / totalRev) * 100).toFixed(1));
-                    const volPct = totalUnitsSold ? Math.min(100, (((product.totalQuantity || 0) / totalUnitsSold) * 100).toFixed(1)) : '0.0';
-                    const avgPrice = product.totalQuantity ? Math.round(rev / product.totalQuantity) : 0;
-                    const globalRank = indexOfFirstProduct + index + 1;
-
-                    // Velocity status categorization
-                    const isTopSeller = globalRank <= 3 || Number(sharePct) >= 20;
-                    const isHighDemand = !isTopSeller && (Number(sharePct) >= 5 || (product.totalQuantity || 0) >= 10);
-                    const isSteady = !isTopSeller && !isHighDemand && (product.totalQuantity || 0) >= 3;
-
-                    return (
-                      <tr
-                        key={product._id || index}
-                        className="hover:bg-slate-50/50 dark:hover:bg-white/[0.02] transition-colors"
-                      >
-                        {/* Rank */}
-                        <td className="py-4 px-4 text-center">
-                          <span
-                            className={`inline-flex items-center justify-center w-7 h-7 rounded-xl text-xs font-black ${globalRank === 1
-                                ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 shadow-xs'
-                                : globalRank === 2
-                                  ? 'bg-slate-400/20 text-slate-700 dark:text-slate-300 border border-slate-400/30'
-                                  : globalRank === 3
-                                    ? 'bg-amber-700/20 text-amber-700 dark:text-amber-500 border border-amber-700/30'
-                                    : 'text-slate-400 font-bold bg-slate-100 dark:bg-white/5 border border-slate-200/60 dark:border-white/5'
-                              }`}
-                          >
-                            #{globalRank}
-                          </span>
-                        </td>
-
-                        {/* Product Name & SKU */}
-                        <td className="py-4 px-4">
-                          <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0 border border-purple-500/20 font-bold">
-                              <FiBox className="text-base" />
-                            </div>
-                            <div>
-                              <div className="font-bold text-slate-900 dark:text-white text-xs">
-                                {product.productName}
-                              </div>
-                              <div className="flex items-center gap-1.5 mt-0.5">
-                                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/5 px-2 py-0.5 rounded-md font-semibold">
-                                  {product.sku}
-                                </span>
-                                <CopyButton text={product.sku} size={10} />
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-
-                        {/* Orders Count */}
-                        <td className="py-4 px-4 text-center">
-                          <span className="inline-flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 rounded-xl text-xs border border-slate-200/60 dark:border-white/5">
-                            <FiShoppingBag className="text-blue-500 text-xs" />
-                            <span>{product.ordersCount || 1} PO{product.ordersCount === 1 ? '' : 's'}</span>
-                          </span>
-                        </td>
-
-                        {/* Units Sold */}
-                        <td className="py-4 px-4 text-center">
-                          <span className="inline-flex items-center gap-1.5 font-extrabold text-slate-900 dark:text-white bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 rounded-xl text-xs border border-slate-200/60 dark:border-white/5">
-                            <FiBox className="text-purple-500 text-xs" />
-                            <span>{(product.totalQuantity || 0).toLocaleString('en-IN')}</span>
-                          </span>
-                        </td>
-
-                        {/* Avg Unit Price */}
-                        <td className="py-4 px-4 text-center">
-                          <div className="font-bold text-slate-900 dark:text-white font-mono text-xs">
-                            {formatCurrency(avgPrice)}
-                          </div>
-                          <div className="text-[10px] text-slate-400">per unit</div>
-                        </td>
-
-                        {/* Total Revenue */}
-                        <td className="py-4 px-4 text-center">
-                          <div className="font-extrabold text-slate-900 dark:text-white font-mono text-xs">
-                            {formatCurrency(rev)}
-                          </div>
-                        </td>
-
-                        {/* Volume Share % */}
-                        <td className="py-4 px-4 text-center">
-                          <div className="flex items-center justify-center gap-2">
-                            <div className="w-16 bg-slate-100 dark:bg-white/10 h-1.5 rounded-full overflow-hidden">
-                              <div
-                                className="h-full bg-blue-500 rounded-full"
-                                style={{ width: `${volPct}%` }}
-                              />
-                            </div>
-                            <span className="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-400 w-10 text-right">
-                              {volPct}%
-                            </span>
-                          </div>
-                        </td>
-
-                        {/* Revenue Share % */}
-                        <td className="py-4 px-4">
-                          <div className="flex items-center justify-end gap-2.5">
-                            <div className="w-20 bg-slate-100 dark:bg-white/10 h-1.5 rounded-full overflow-hidden">
-                              <div
-                                className="h-full bg-purple-500 rounded-full transition-all duration-500"
-                                style={{ width: `${sharePct}%` }}
-                              />
-                            </div>
-                            <span className="text-xs font-bold text-slate-700 dark:text-slate-300 w-10 text-right font-mono">
-                              {sharePct}%
-                            </span>
-                          </div>
-                        </td>
-
-                        {/* Velocity / Status Badge */}
-                        <td className="py-4 px-4 text-center">
-                          {isTopSeller ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 whitespace-nowrap">
-                              <FiTrendingUp className="text-[10px]" />
-                              <span>Top Seller</span>
-                            </span>
-                          ) : isHighDemand ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 whitespace-nowrap">
-                              <FiCheckCircle className="text-[10px]" />
-                              <span>High Demand</span>
-                            </span>
-                          ) : isSteady ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 whitespace-nowrap">
-                              <FiBox className="text-[10px]" />
-                              <span>Steady</span>
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/20 whitespace-nowrap">
-                              <FiClock className="text-[10px]" />
-                              <span>Low Volume</span>
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Product Performance Attached Pagination Bar */}
-            {productPerformance.length > 0 && (
-              <div className="p-4 border-t border-slate-200/80 dark:border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-50/50 dark:bg-white/2 text-xs text-slate-500 dark:text-slate-400">
-                <div className="flex items-center gap-3">
-                  <span>
-                    Showing <strong className="text-slate-800 dark:text-slate-200">{indexOfFirstProduct + 1}</strong> to{' '}
-                    <strong className="text-slate-800 dark:text-slate-200">
-                      {Math.min(indexOfLastProduct, productPerformance.length)}
-                    </strong>{' '}
-                    of <strong className="text-slate-800 dark:text-slate-200">{productPerformance.length}</strong> products
-                  </span>
-                </div>
-
-                {totalProductPages > 1 && (
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setProductPage((p) => Math.max(1, p - 1))}
-                      disabled={productPage === 1}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 dark:hover:bg-white/5 transition-all cursor-pointer shadow-xs flex items-center gap-1"
-                    >
-                      <FiChevronLeft size={13} />
-                      <span>Prev</span>
-                    </button>
-
-                    {Array.from({ length: totalProductPages }, (_, i) => i + 1).map((pg) => {
-                      if (
-                        pg === 1 ||
-                        pg === totalProductPages ||
-                        (pg >= productPage - 1 && pg <= productPage + 1)
-                      ) {
-                        return (
-                          <button
-                            key={pg}
-                            type="button"
-                            onClick={() => setProductPage(pg)}
-                            className={`w-7 h-7 rounded-xl text-xs font-bold transition-all cursor-pointer ${productPage === pg
-                                ? 'bg-purple-600 text-white shadow-xs'
-                                : 'border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'
-                              }`}
-                          >
-                            {pg}
-                          </button>
-                        );
-                      }
-                      if (pg === productPage - 2 || pg === productPage + 2) {
-                        return <span key={pg} className="px-1 text-slate-400">...</span>;
-                      }
-                      return null;
-                    })}
-
-                    <button
-                      type="button"
-                      onClick={() => setProductPage((p) => Math.min(totalProductPages, p + 1))}
-                      disabled={productPage === totalProductPages}
-                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 dark:hover:bg-white/5 transition-all cursor-pointer shadow-xs flex items-center gap-1"
-                    >
-                      <span>Next</span>
-                      <FiChevronRight size={13} />
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
         )}
       </div>
 
