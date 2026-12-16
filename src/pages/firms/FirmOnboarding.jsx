@@ -32,6 +32,7 @@ import { getPollingInterval, isPollingEnabled } from '@/utils/browserNotificatio
 const INITIAL_ONBOARD_FORM = {
   companyId: '',
   firmName: '',
+  branchName: '',
   firmCode: '',
   contactPerson: '',
   phone: '',
@@ -42,7 +43,8 @@ const INITIAL_ONBOARD_FORM = {
   pincode: '',
   gstin: '',
   creditDays: 30,
-  creditLimit: 500000
+  creditLimit: 500000,
+  cashDiscount: 0
 };
 
 const PRESET_REJECTION_REASONS = [
@@ -90,6 +92,11 @@ const FirmOnboarding = () => {
     action: 'APPROVED', // 'APPROVED' | 'REJECTED'
     rejectionReason: '',
     customReason: '',
+    creditDays: 30,
+    creditLimit: 0,
+    cashDiscount: 0,
+    isOverdue: false,
+    overdueAmount: 0,
     submitting: false,
     error: ''
   });
@@ -532,45 +539,56 @@ const FirmOnboarding = () => {
 
     if (!onboardFormData.companyId) return setOnboardFormError('Please select a company.');
     if (!onboardFormData.firmName.trim()) return setOnboardFormError('Firm name is required.');
-    if (!onboardFormData.firmCode.trim()) return setOnboardFormError('Firm code is required.');
     if (!onboardFormData.contactPerson.trim()) return setOnboardFormError('Contact person is required.');
     if (!onboardFormData.phone.trim()) return setOnboardFormError('Phone number is required.');
-    if (!onboardFormData.email.trim()) return setOnboardFormError('Email address is required.');
     if (!onboardFormData.address.trim()) return setOnboardFormError('Address is required.');
     if (!onboardFormData.city.trim()) return setOnboardFormError('City is required.');
     if (!onboardFormData.state.trim()) return setOnboardFormError('State is required.');
     if (!onboardFormData.pincode.trim()) return setOnboardFormError('Pincode is required.');
-    if (!onboardFormData.gstin.trim()) return setOnboardFormError('GSTIN is required.');
 
-    const codeVal = validateEntityCode(onboardFormData.firmCode);
-    if (!codeVal.isValid) return setOnboardFormError(codeVal.error);
+    if (onboardFormData.firmCode.trim()) {
+      const codeVal = validateEntityCode(onboardFormData.firmCode);
+      if (!codeVal.isValid) return setOnboardFormError(codeVal.error);
+    }
 
     const phoneVal = validatePhone(onboardFormData.phone);
     if (!phoneVal.isValid) return setOnboardFormError(phoneVal.error);
 
-    const emailVal = validateEmail(onboardFormData.email);
-    if (!emailVal.isValid) return setOnboardFormError(emailVal.error);
+    if (onboardFormData.email.trim()) {
+      const emailVal = validateEmail(onboardFormData.email);
+      if (!emailVal.isValid) return setOnboardFormError(emailVal.error);
+    }
 
-    const gstinVal = validateGSTIN(onboardFormData.gstin);
-    if (!gstinVal.isValid) return setOnboardFormError(gstinVal.error);
+    if (onboardFormData.gstin.trim()) {
+      const gstinVal = validateGSTIN(onboardFormData.gstin);
+      if (!gstinVal.isValid) return setOnboardFormError(gstinVal.error);
+    }
 
     const pinVal = validatePincode(onboardFormData.pincode);
     if (!pinVal.isValid) return setOnboardFormError(pinVal.error);
 
+    const creditDaysNum = Number(onboardFormData.creditDays) || 30;
+    const creditLimitNum = Number(onboardFormData.creditLimit) || 0;
+    const cashDiscountNum = Number(onboardFormData.cashDiscount) || 0;
+
     const payload = {
       companyId: onboardFormData.companyId,
       firmName: onboardFormData.firmName.trim(),
-      firmCode: onboardFormData.firmCode.trim().toUpperCase(),
+      ...(onboardFormData.branchName.trim() ? { branchName: onboardFormData.branchName.trim() } : {}),
+      ...(onboardFormData.firmCode.trim() ? { firmCode: onboardFormData.firmCode.trim().toUpperCase() } : {}),
       contactPerson: onboardFormData.contactPerson.trim(),
       phone: onboardFormData.phone.trim(),
-      email: onboardFormData.email.trim().toLowerCase(),
+      ...(onboardFormData.email.trim() ? { email: onboardFormData.email.trim().toLowerCase() } : {}),
       address: onboardFormData.address.trim(),
       city: onboardFormData.city.trim(),
       state: onboardFormData.state.trim(),
       pincode: onboardFormData.pincode.trim(),
-      gstin: onboardFormData.gstin.trim().toUpperCase(),
-      creditDays: Number(onboardFormData.creditDays) || 30,
-      creditLimit: Number(onboardFormData.creditLimit) || 0
+      ...(onboardFormData.gstin.trim() ? { gstin: onboardFormData.gstin.trim().toUpperCase() } : {}),
+      creditDays: creditDaysNum,
+      creditLimit: creditLimitNum,
+      requestedCreditDays: creditDaysNum,
+      requestedCreditLimit: creditLimitNum,
+      cashDiscount: cashDiscountNum
     };
 
     setOnboardSubmitting(true);
@@ -616,6 +634,11 @@ const FirmOnboarding = () => {
       action,
       rejectionReason: action === 'REJECTED' ? PRESET_REJECTION_REASONS[0] : '',
       customReason: '',
+      creditDays: item?.creditDays ?? item?.requestedCreditDays ?? 30,
+      creditLimit: item?.creditLimit ?? item?.requestedCreditLimit ?? 0,
+      cashDiscount: item?.cashDiscount ?? 0,
+      isOverdue: Boolean(item?.isOverdue),
+      overdueAmount: item?.overdueAmount ?? 0,
       submitting: false,
       error: ''
     });
@@ -623,7 +646,17 @@ const FirmOnboarding = () => {
 
   // Submit Review (PATCH /firms/{id}/review)
   const handleSubmitReview = async () => {
-    const { item, action, rejectionReason, customReason } = reviewModalState;
+    const {
+      item,
+      action,
+      rejectionReason,
+      customReason,
+      creditDays,
+      creditLimit,
+      cashDiscount,
+      isOverdue,
+      overdueAmount
+    } = reviewModalState;
     if (!item || !item._id) return;
 
     let finalRejectionReason = rejectionReason;
@@ -646,8 +679,20 @@ const FirmOnboarding = () => {
     setActionLoadingId(item._id);
 
     try {
+      const approvedCreditUpdates =
+        action === 'APPROVED'
+          ? {
+              creditDays: Number(creditDays) || 0,
+              creditLimit: Number(creditLimit) || 0,
+              cashDiscount: Number(cashDiscount) || 0,
+              isOverdue: Boolean(isOverdue),
+              overdueAmount: isOverdue ? Number(overdueAmount) || 0 : 0
+            }
+          : {};
+
       const payload = {
         approvalStatus: action,
+        ...approvedCreditUpdates,
         ...(action === 'REJECTED' ? { rejectionReason: finalRejectionReason } : {})
       };
 
@@ -659,6 +704,7 @@ const FirmOnboarding = () => {
             ? {
               ...r,
               approvalStatus: action,
+              ...approvedCreditUpdates,
               ...(action === 'APPROVED' ? { isActive: true } : {}),
               ...(action === 'REJECTED' ? { rejectionReason: finalRejectionReason } : {}),
               updatedAt: new Date().toISOString()
@@ -671,6 +717,7 @@ const FirmOnboarding = () => {
         setSelectedRequest((prev) => ({
           ...prev,
           approvalStatus: action,
+          ...approvedCreditUpdates,
           ...(action === 'APPROVED' ? { isActive: true } : {}),
           ...(action === 'REJECTED' ? { rejectionReason: finalRejectionReason } : {}),
           updatedAt: new Date().toISOString()
@@ -1999,8 +2046,8 @@ const FirmOnboarding = () => {
                   />
                 </div>
 
-                {/* Firm Name & Code */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Firm Name, Branch & Code */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5">
                       Firm / Business Name <span className="text-rose-500">*</span>
@@ -2008,7 +2055,7 @@ const FirmOnboarding = () => {
                     <input
                       type="text"
                       required
-                      placeholder="e.g. Apex Telecom & Digital"
+                      placeholder="e.g. Bajaj Electronics"
                       value={onboardFormData.firmName}
                       onChange={(e) =>
                         setOnboardFormData((prev) => ({ ...prev, firmName: e.target.value }))
@@ -2019,12 +2066,26 @@ const FirmOnboarding = () => {
 
                   <div>
                     <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5">
-                      Firm Code <span className="text-rose-500">*</span>
+                      Branch Name (Optional)
                     </label>
                     <input
                       type="text"
-                      required
-                      placeholder="e.g. APEX-HYD"
+                      placeholder="e.g. Himayathnagar"
+                      value={onboardFormData.branchName}
+                      onChange={(e) =>
+                        setOnboardFormData((prev) => ({ ...prev, branchName: e.target.value }))
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-black/20 border border-slate-200/80 dark:border-white/10 text-slate-800 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5">
+                      Firm Code (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Auto-generated if empty"
                       value={onboardFormData.firmCode}
                       onChange={(e) =>
                         setOnboardFormData((prev) => ({
@@ -2079,11 +2140,10 @@ const FirmOnboarding = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5">
-                      Email Address <span className="text-rose-500">*</span>
+                      Email Address (Optional)
                     </label>
                     <input
                       type="email"
-                      required
                       placeholder="e.g. kiran@apextelecom.in"
                       value={onboardFormData.email}
                       onChange={(e) =>
@@ -2095,11 +2155,10 @@ const FirmOnboarding = () => {
 
                   <div>
                     <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5">
-                      GSTIN <span className="text-rose-500">*</span>
+                      GSTIN (Optional)
                     </label>
                     <input
                       type="text"
-                      required
                       placeholder="e.g. 36AAAAA1234A1Z5"
                       value={onboardFormData.gstin}
                       onChange={(e) =>
@@ -2185,7 +2244,7 @@ const FirmOnboarding = () => {
                 </div>
 
                 {/* Credit Terms */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
                   <div>
                     <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5">
                       Requested Credit Days
@@ -2220,6 +2279,25 @@ const FirmOnboarding = () => {
                       className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-black/20 border border-slate-200/80 dark:border-white/10 text-slate-800 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                     />
                     <p className="text-[10px] text-slate-400 mt-1">Maximum allowed credit balance</p>
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1.5">
+                      Cash Discount (%)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.5"
+                      placeholder="0"
+                      value={onboardFormData.cashDiscount}
+                      onChange={(e) =>
+                        setOnboardFormData((prev) => ({ ...prev, cashDiscount: e.target.value }))
+                      }
+                      className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-black/20 border border-slate-200/80 dark:border-white/10 text-slate-800 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                    />
+                    <p className="text-[10px] text-slate-400 mt-1">Early payment discount %</p>
                   </div>
                 </div>
 
@@ -2339,13 +2417,100 @@ const FirmOnboarding = () => {
                 </div>
 
                 {reviewModalState.action === 'APPROVED' ? (
-                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 leading-relaxed">
-                    <p className="font-bold">Confirmation</p>
-                    <p className="mt-1 text-xs">
-                      Approving this request will mark the firm as{' '}
-                      <span className="font-bold text-emerald-600 dark:text-emerald-400">APPROVED</span> and
-                      activate the customer account with registered credit terms.
-                    </p>
+                  <div className="space-y-4">
+                    <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 leading-relaxed">
+                      <p className="font-bold">Confirmation</p>
+                      <p className="mt-1 text-xs">
+                        Approving this request will mark the firm as{' '}
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400">APPROVED</span> and
+                        activate the customer account with the approved credit terms below.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
+                          Approved Credit Days
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={reviewModalState.creditDays}
+                          onChange={(e) =>
+                            setReviewModalState((prev) => ({ ...prev, creditDays: e.target.value }))
+                          }
+                          className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-black/20 border border-slate-200/80 dark:border-white/10 text-slate-800 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500 text-xs"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
+                          Approved Credit Limit (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={reviewModalState.creditLimit}
+                          onChange={(e) =>
+                            setReviewModalState((prev) => ({ ...prev, creditLimit: e.target.value }))
+                          }
+                          className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-black/20 border border-slate-200/80 dark:border-white/10 text-slate-800 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500 text-xs"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
+                          Cash Discount (%)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.5"
+                          value={reviewModalState.cashDiscount}
+                          onChange={(e) =>
+                            setReviewModalState((prev) => ({ ...prev, cashDiscount: e.target.value }))
+                          }
+                          className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-black/20 border border-slate-200/80 dark:border-white/10 text-slate-800 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end p-3 rounded-xl bg-slate-50/80 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
+                      <label className="flex items-center gap-2.5 cursor-pointer py-1.5">
+                        <input
+                          type="checkbox"
+                          checked={reviewModalState.isOverdue}
+                          onChange={(e) =>
+                            setReviewModalState((prev) => ({
+                              ...prev,
+                              isOverdue: e.target.checked,
+                              overdueAmount: e.target.checked ? prev.overdueAmount : 0
+                            }))
+                          }
+                          className="w-4 h-4 rounded text-emerald-600 cursor-pointer"
+                        />
+                        <span className="font-bold text-slate-700 dark:text-slate-200">
+                          Credit Overdue Flag
+                        </span>
+                      </label>
+
+                      <div>
+                        <label className="block text-slate-700 dark:text-slate-300 font-bold mb-1">
+                          Overdue Amount (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          disabled={!reviewModalState.isOverdue}
+                          value={reviewModalState.overdueAmount}
+                          onChange={(e) =>
+                            setReviewModalState((prev) => ({ ...prev, overdueAmount: e.target.value }))
+                          }
+                          className="w-full px-3 py-2 rounded-xl bg-white dark:bg-black/20 border border-slate-200/80 dark:border-white/10 text-slate-800 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-emerald-500 text-xs disabled:opacity-50"
+                        />
+                      </div>
+                    </div>
                   </div>
                 ) : (
                   <div className="space-y-3">

@@ -75,12 +75,9 @@ const INITIAL_ONBOARD_FORM = {
 const BUSINESS_TYPES = [
   'Proprietorship',
   'Partnership',
-  'Private Limited',
-  'Public Limited',
-  'Limited Liability Partnership (LLP)',
-  'One Person Company (OPC)',
-  'Joint Venture',
-  'Other'
+  'Pvt. Ltd.',
+  'LLP',
+  'Others'
 ];
 
 const FirmAdminOnboarding = () => {
@@ -647,8 +644,10 @@ const FirmAdminOnboarding = () => {
     if (!onboardFormData.companyId) errors.companyId = 'Please select a company';
     if (!onboardFormData.firmName.trim()) errors.firmName = 'Firm name is required';
 
-    const codeVal = validateEntityCode(onboardFormData.firmCode);
-    if (!codeVal.isValid) errors.firmCode = codeVal.error;
+    if (onboardFormData.firmCode.trim()) {
+      const codeVal = validateEntityCode(onboardFormData.firmCode);
+      if (!codeVal.isValid) errors.firmCode = codeVal.error;
+    }
 
     if (!onboardFormData.contactPerson.trim()) errors.contactPerson = 'Contact person is required';
 
@@ -705,7 +704,7 @@ const FirmAdminOnboarding = () => {
       const payload = {
         companyId: onboardFormData.companyId,
         firmName: onboardFormData.firmName.trim(),
-        firmCode: onboardFormData.firmCode.trim().toUpperCase(),
+        firmCode: onboardFormData.firmCode.trim().toUpperCase() || undefined,
         businessType: onboardFormData.businessType,
         dateOfEstablishment: onboardFormData.dateOfEstablishment || undefined,
         address: onboardFormData.address.trim(),
@@ -1988,7 +1987,7 @@ const FirmAdminOnboarding = () => {
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                          Firm Code *
+                          Firm Code (Optional)
                         </label>
                         <button
                           type="button"

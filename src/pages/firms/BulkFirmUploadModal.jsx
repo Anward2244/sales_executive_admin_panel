@@ -15,6 +15,8 @@ import { useToast } from '@/context/ToastContext';
 const createEmptyDealer = (companyCode = '', approvalStatus = 'PENDING') => ({
   dealerName: '',
   branchName: '',
+  pocName: '',
+  contactPerson: '',
   gstin: '',
   address: '',
   city: '',
@@ -27,6 +29,11 @@ const createEmptyDealer = (companyCode = '', approvalStatus = 'PENDING') => ({
   companyCode,
   approvalStatus
 });
+
+const DEFAULT_APPROVAL_OPTIONS = [
+  { value: 'APPROVED', label: 'APPROVED' },
+  { value: 'PENDING', label: 'PENDING (Review Later)' }
+];
 
 const APPROVAL_OPTIONS = [
   { value: 'PENDING', label: 'PENDING (Review Later)' },
@@ -47,6 +54,12 @@ const HEADER_ALIASES = {
   name: 'dealerName',
   branchname: 'branchName',
   branch: 'branchName',
+  pocname: 'pocName',
+  poc: 'pocName',
+  pointofcontact: 'pocName',
+  contactperson: 'contactPerson',
+  contactname: 'contactPerson',
+  contact: 'contactPerson',
   gstin: 'gstin',
   gst: 'gstin',
   gstno: 'gstin',
@@ -96,6 +109,24 @@ const mapSheetRowToDealer = (rawRow, fallbackCompanyCode = '', fallbackStatus = 
   });
   return mapped;
 };
+
+const buildDealerPayload = (d, fallbackCompanyCode = '', defaultApprovalStatus = 'PENDING') => ({
+  dealerName: (d.dealerName || '').trim(),
+  branchName: (d.branchName || '').trim(),
+  pocName: (d.pocName || '').trim(),
+  contactPerson: (d.contactPerson || '').trim(),
+  gstin: (d.gstin || '').trim().toUpperCase(),
+  address: (d.address || '').trim(),
+  city: (d.city || '').trim(),
+  state: (d.state || '').trim(),
+  pincode: (d.pincode || '').trim(),
+  email: (d.email || '').trim(),
+  phone: (d.phone || '').trim(),
+  creditDays: Number(d.creditDays) || 0,
+  creditLimit: Number(d.creditLimit) || 0,
+  companyCode: (d.companyCode || fallbackCompanyCode || '').trim().toUpperCase(),
+  approvalStatus: d.approvalStatus || defaultApprovalStatus
+});
 
 const getDealerRowErrors = (dealer, companyId, selectedCompanyCode) => {
   const errors = [];
@@ -162,7 +193,7 @@ const BulkFirmUploadModal = ({
 
   const [mode, setMode] = useState('file'); // 'file' | 'manual'
   const [companyId, setCompanyId] = useState('');
-  const [defaultApprovalStatus, setDefaultApprovalStatus] = useState('PENDING');
+  const [defaultApprovalStatus, setDefaultApprovalStatus] = useState('APPROVED');
   const [updateExisting, setUpdateExisting] = useState(false);
 
   // File upload & pre-upload preview state
@@ -173,7 +204,7 @@ const BulkFirmUploadModal = ({
   const [parsingFile, setParsingFile] = useState(false);
 
   // Manual dealers state
-  const [dealers, setDealers] = useState(() => [createEmptyDealer()]);
+  const [dealers, setDealers] = useState(() => [createEmptyDealer('', 'APPROVED')]);
 
   // Submit & result state
   const [submitting, setSubmitting] = useState(false);
@@ -316,21 +347,9 @@ const BulkFirmUploadModal = ({
           ...(companyId ? { companyId } : {}),
           defaultApprovalStatus,
           updateExisting,
-          dealers: previewRows.map((d) => ({
-            dealerName: d.dealerName.trim(),
-            branchName: d.branchName.trim(),
-            gstin: d.gstin.trim().toUpperCase(),
-            address: d.address.trim(),
-            city: d.city.trim(),
-            state: d.state.trim(),
-            pincode: d.pincode.trim(),
-            email: d.email.trim(),
-            phone: d.phone.trim(),
-            creditDays: Number(d.creditDays) || 0,
-            creditLimit: Number(d.creditLimit) || 0,
-            companyCode: (d.companyCode || selectedCompany?.code || '').trim().toUpperCase(),
-            approvalStatus: d.approvalStatus || defaultApprovalStatus
-          }))
+          dealers: previewRows.map((d) =>
+            buildDealerPayload(d, selectedCompany?.code, defaultApprovalStatus)
+          )
         });
       } else {
         res = await bulkUploadFirmsFileApi(selectedFile, {
@@ -420,21 +439,9 @@ const BulkFirmUploadModal = ({
       ...(companyId ? { companyId } : {}),
       defaultApprovalStatus,
       updateExisting,
-      dealers: activeRows.map((d) => ({
-        dealerName: d.dealerName.trim(),
-        branchName: d.branchName.trim(),
-        gstin: d.gstin.trim().toUpperCase(),
-        address: d.address.trim(),
-        city: d.city.trim(),
-        state: d.state.trim(),
-        pincode: d.pincode.trim(),
-        email: d.email.trim(),
-        phone: d.phone.trim(),
-        creditDays: Number(d.creditDays) || 0,
-        creditLimit: Number(d.creditLimit) || 0,
-        companyCode: (d.companyCode || selectedCompany?.code || '').trim().toUpperCase(),
-        approvalStatus: d.approvalStatus || defaultApprovalStatus
-      }))
+      dealers: activeRows.map((d) =>
+        buildDealerPayload(d, selectedCompany?.code, defaultApprovalStatus)
+      )
     };
 
     setSubmitting(true);
@@ -614,7 +621,7 @@ const BulkFirmUploadModal = ({
                 <CustomDropdown
                   value={defaultApprovalStatus}
                   onChange={(val) => setDefaultApprovalStatus(val)}
-                  options={APPROVAL_OPTIONS}
+                  options={DEFAULT_APPROVAL_OPTIONS}
                   statusColor="!px-3 !py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl text-xs font-semibold text-slate-900 dark:text-white"
                 />
               </div>
@@ -832,6 +839,8 @@ const BulkFirmUploadModal = ({
                               <tr>
                                 <th className="px-3 py-2">#</th>
                                 <th className="px-3 py-2 min-w-[160px]">Dealer Name</th>
+                                <th className="px-3 py-2 min-w-[130px]">POC Name</th>
+                                <th className="px-3 py-2 min-w-[130px]">Contact Person</th>
                                 <th className="px-3 py-2 min-w-[110px]">Company Code</th>
                                 <th className="px-3 py-2 min-w-[140px]">GSTIN</th>
                                 <th className="px-3 py-2 min-w-[115px]">Phone</th>
@@ -862,6 +871,22 @@ const BulkFirmUploadModal = ({
                                         type="text"
                                         value={row.dealerName}
                                         onChange={(e) => updatePreviewField(idx, 'dealerName', e.target.value)}
+                                        className="w-full px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs text-slate-900 dark:text-white"
+                                      />
+                                    </td>
+                                    <td className="px-2 py-1.5">
+                                      <input
+                                        type="text"
+                                        value={row.pocName}
+                                        onChange={(e) => updatePreviewField(idx, 'pocName', e.target.value)}
+                                        className="w-full px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs text-slate-900 dark:text-white"
+                                      />
+                                    </td>
+                                    <td className="px-2 py-1.5">
+                                      <input
+                                        type="text"
+                                        value={row.contactPerson}
+                                        onChange={(e) => updatePreviewField(idx, 'contactPerson', e.target.value)}
                                         className="w-full px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs text-slate-900 dark:text-white"
                                       />
                                     </td>
@@ -1027,6 +1052,32 @@ const BulkFirmUploadModal = ({
                             value={dealer.branchName}
                             onChange={(e) => updateDealerField(idx, 'branchName', e.target.value)}
                             placeholder="Himayathnagar"
+                            className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs text-slate-900 dark:text-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                            POC Name
+                          </label>
+                          <input
+                            type="text"
+                            value={dealer.pocName}
+                            onChange={(e) => updateDealerField(idx, 'pocName', e.target.value)}
+                            placeholder="Ramesh Reddy"
+                            className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs text-slate-900 dark:text-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                            Contact Person
+                          </label>
+                          <input
+                            type="text"
+                            value={dealer.contactPerson}
+                            onChange={(e) => updateDealerField(idx, 'contactPerson', e.target.value)}
+                            placeholder="Ramesh Reddy"
                             className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs text-slate-900 dark:text-white"
                           />
                         </div>

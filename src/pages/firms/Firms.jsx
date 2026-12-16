@@ -23,6 +23,7 @@ import { BulkActionBar, BatchProgressModal, StatusBadge, EmptyState, OptimizedIm
 import { useToast } from '@/context/ToastContext';
 import {
   getFirmsApi,
+  getFirmByIdApi,
   createFirmApi,
   updateFirmApi,
   deleteFirmApi,
@@ -105,11 +106,13 @@ const Firms = () => {
 
   // Slide-Over Drawer State (Details & Edits)
   const [drawerMode, setDrawerMode] = useState('details'); // 'details' | 'edit'
+  const [drawerLoading, setDrawerLoading] = useState(false);
   const [firmToEdit, setFirmToEdit] = useState(null);
   const [editFormData, setEditFormData] = useState(INITIAL_FORM_STATE);
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [editFormError, setEditFormError] = useState('');
   const [isDrawerClosing, setIsDrawerClosing] = useState(false);
+  const activeDrawerFirmIdRef = useRef(null);
 
   // Global Toast
   const { toast } = useToast();
@@ -456,6 +459,7 @@ const Firms = () => {
     let inactiveCount = 0;
     let approvedCount = 0;
     let pendingCount = 0;
+    let rejectedCount = 0;
 
     let baseList = firms;
 
@@ -475,6 +479,7 @@ const Firms = () => {
 
       const appStatus = (f.approvalStatus || 'APPROVED').toUpperCase();
       if (appStatus === 'PENDING') pendingCount++;
+      else if (appStatus === 'REJECTED') rejectedCount++;
       else if (appStatus === 'APPROVED') approvedCount++;
     });
 
@@ -483,7 +488,8 @@ const Firms = () => {
       active: activeCount,
       inactive: inactiveCount,
       approved: approvedCount,
-      pending: pendingCount
+      pending: pendingCount,
+      rejected: rejectedCount
     };
   }, [firms, selectedCompany, selectedBusinessType]);
 
@@ -498,6 +504,8 @@ const Firms = () => {
         return firms.filter((f) => (f.approvalStatus || 'APPROVED').toUpperCase() === 'APPROVED');
       case 'pending':
         return firms.filter((f) => (f.approvalStatus || '').toUpperCase() === 'PENDING');
+      case 'rejected':
+        return firms.filter((f) => (f.approvalStatus || '').toUpperCase() === 'REJECTED');
       default:
         if (firmTab !== 'all') {
           return firms.filter((f) => f.companyId?._id === firmTab);
@@ -533,24 +541,28 @@ const Firms = () => {
         const firmName = (firm.firmName || '').toLowerCase();
         const firmCode = (firm.firmCode || '').toLowerCase();
         const contactPerson = (firm.contactPerson || '').toLowerCase();
+        const pocName = (firm.pocName || '').toLowerCase();
         const email = (firm.email || '').toLowerCase();
         const phone = (firm.phone || '').toLowerCase();
         const id = String(firm._id || firm.id || firm.firmId || '').toLowerCase();
         const compId = String(firm.companyId?._id || firm.companyId?.id || (typeof firm.companyId === 'string' ? firm.companyId : '')).toLowerCase();
-        const submitterId = String(firm.submittedBy?._id || firm.submittedBy?.id || '').toLowerCase();
+        const submitterId = String(firm.submittedBy?._id || firm.submittedBy?.id || firm.createdBy?._id || '').toLowerCase();
         const city = (firm.city || '').toLowerCase();
         const state = (firm.state || '').toLowerCase();
         const gstin = (firm.gstin || '').toLowerCase();
-        const companyName = (firm.companyId?.name || '').toLowerCase();
-        const companyCode = (firm.companyId?.code || '').toLowerCase();
+        const companyName = (firm.companyId?.name || firm.companyName || '').toLowerCase();
+        const companyCode = (firm.companyId?.code || firm.companyId?.companyCode || firm.companyCode || '').toLowerCase();
         const statusText = firm.isActive ? 'active' : 'inactive';
         const approvalText = (firm.approvalStatus || 'APPROVED').toLowerCase();
-        const submitterEmail = (firm.submittedBy?.email || '').toLowerCase();
+        const rejectionReason = (firm.rejectionReason || '').toLowerCase();
+        const submitterEmail = (firm.submittedBy?.email || firm.createdBy?.email || '').toLowerCase();
+        const creatorName = (firm.creatorName || firm.submittedByName || firm.createdByName || firm.submittedBy?.fullName || '').toLowerCase();
         const creditLimitStr = firm.creditLimit ? String(firm.creditLimit) : '';
         const createdAtStr = firm.createdAt ? formatDateDDMMYYYY(firm.createdAt).toLowerCase() : '';
 
         const panNumber = (firm.panNumber || '').toLowerCase();
         const tanNumber = (firm.tanNumber || '').toLowerCase();
+        const msmeNumber = (firm.msmeNumber || '').toLowerCase();
         const bankName = (firm.bankName || '').toLowerCase();
         const businessType = (firm.businessType || '').toLowerCase();
         const designation = (firm.designation || '').toLowerCase();
@@ -561,6 +573,7 @@ const Firms = () => {
           firmName.includes(term) ||
           firmCode.includes(term) ||
           contactPerson.includes(term) ||
+          pocName.includes(term) ||
           designation.includes(term) ||
           signatory.includes(term) ||
           businessType.includes(term) ||
@@ -575,12 +588,15 @@ const Firms = () => {
           gstin.includes(term) ||
           panNumber.includes(term) ||
           tanNumber.includes(term) ||
+          msmeNumber.includes(term) ||
           bankName.includes(term) ||
           companyName.includes(term) ||
           companyCode.includes(term) ||
           statusText.includes(term) ||
           approvalText.includes(term) ||
+          rejectionReason.includes(term) ||
           submitterEmail.includes(term) ||
+          creatorName.includes(term) ||
           creditLimitStr.includes(term) ||
           createdAtStr.includes(term);
 
@@ -646,31 +662,62 @@ const Firms = () => {
   const canGoPrevFirm = selectedFirmIndex > 0;
   const canGoNextFirm = selectedFirmIndex >= 0 && selectedFirmIndex < sortedFirms.length - 1;
 
+  const buildFirmEditForm = (firm) => ({
+    companyId: firm.companyId?._id || firm.companyId || '',
+    firmName: firm.firmName || '',
+    firmCode: firm.firmCode || '',
+    contactPerson: firm.contactPerson || firm.pocName || '',
+    phone: firm.phone || '',
+    email: firm.email || '',
+    address: firm.address || '',
+    city: firm.city || '',
+    state: firm.state || '',
+    pincode: firm.pincode || '',
+    gstin: firm.gstin || '',
+    isActive: Boolean(firm.isActive)
+  });
+
   // Slide-Over Drawer Open & Close Handlers
-  const handleOpenDrawer = useCallback((firm, mode = 'details') => {
+  const handleOpenDrawer = useCallback(async (firm, mode = 'details') => {
     if (!firm) return;
+    const targetId = firm._id || firm.id;
+    activeDrawerFirmIdRef.current = targetId;
+
     setSelectedFirm(firm);
     setDrawerMode(mode);
     setFirmToEdit(firm);
-    setEditFormData({
-      companyId: firm.companyId?._id || firm.companyId || '',
-      firmName: firm.firmName || '',
-      firmCode: firm.firmCode || '',
-      contactPerson: firm.contactPerson || '',
-      phone: firm.phone || '',
-      email: firm.email || '',
-      address: firm.address || '',
-      city: firm.city || '',
-      state: firm.state || '',
-      pincode: firm.pincode || '',
-      gstin: firm.gstin || '',
-      isActive: Boolean(firm.isActive)
-    });
+    setEditFormData(buildFirmEditForm(firm));
     setEditFormError('');
+
+    if (!targetId) return;
+    setDrawerLoading(true);
+    try {
+      const response = await getFirmByIdApi(targetId);
+      const freshFirm = response?.data?.data || response?.data;
+      if (!freshFirm || activeDrawerFirmIdRef.current !== targetId) return;
+
+      const mergedFirm = { ...firm, ...freshFirm };
+      setSelectedFirm(mergedFirm);
+      setFirmToEdit(mergedFirm);
+      if (mode === 'details') {
+        setEditFormData(buildFirmEditForm(mergedFirm));
+      }
+      setFirms((prev) =>
+        prev.map((item) => (item._id === targetId ? { ...item, ...freshFirm } : item))
+      );
+    } catch (err) {
+      console.warn('Failed to fetch fresh firm details:', err);
+    } finally {
+      if (activeDrawerFirmIdRef.current === targetId) {
+        setDrawerLoading(false);
+      }
+    }
   }, []);
 
   const handleCloseDrawer = useCallback(() => {
     if (editSubmitting || isDrawerClosing) return;
+    activeDrawerFirmIdRef.current = null;
+    setDrawerLoading(false);
     setIsDrawerClosing(true);
     setTimeout(() => {
       setSelectedFirm(null);
@@ -1179,17 +1226,36 @@ const Firms = () => {
     if (selectedFirmsList.length === 0) return;
 
     const exportRows = selectedFirmsList.map((f, idx) => {
-      const compName = f.companyId?.name || f.companyId?.code || 'N/A';
+      const compName = f.companyId?.name || f.companyName || f.companyId?.code || f.companyCode || 'N/A';
+      const submitterLabel =
+        f.submittedByName ||
+        f.creatorName ||
+        f.createdByName ||
+        f.submittedBy?.fullName ||
+        f.submittedBy?.email ||
+        f.submittedBy?.phone ||
+        '';
+      const reviewerName = f.reviewedBy
+        ? `${f.reviewedBy.firstName || ''} ${f.reviewedBy.lastName || ''}`.trim() || f.reviewedBy.email || ''
+        : '';
       return {
         'S.No.': idx + 1,
         'Firm Name': f.firmName || '',
         'Firm Code': f.firmCode || '',
         'Parent Company': compName,
+        'Company Code': f.companyId?.code || f.companyId?.companyCode || f.companyCode || '',
         'Business Type': f.businessType || '',
         'Approval Status': f.approvalStatus || 'APPROVED',
+        'Rejection Reason': f.rejectionReason || '',
         'Credit Limit (₹)': f.creditLimit ?? 0,
         'Credit Days': f.creditDays ?? 30,
-        'Contact Person': f.contactPerson || '',
+        'Requested Credit Limit (₹)': f.requestedCreditLimit ?? f.creditLimit ?? 0,
+        'Requested Credit Days': f.requestedCreditDays ?? f.creditDays ?? 30,
+        'Cash Discount (%)': f.cashDiscount ?? 0,
+        'Overdue': f.isOverdue ? 'Yes' : 'No',
+        'Overdue Amount (₹)': f.overdueAmount ?? 0,
+        'Contact Person': f.contactPerson || f.pocName || '',
+        'POC Name': f.pocName || f.contactPerson || '',
         'Phone': f.phone || '',
         'Email': f.email || '',
         'Address': f.address || '',
@@ -1197,7 +1263,8 @@ const Firms = () => {
         'State': f.state || '',
         'Pincode': f.pincode || '',
         'GSTIN': f.gstin || '',
-        'Submitted By': f.submittedBy?.email || f.submittedBy?.phone || '',
+        'Submitted By': submitterLabel,
+        'Reviewed By': reviewerName,
         'Status': f.isActive ? 'Active' : 'Inactive',
         'Created At': f.createdAt ? formatDateDDMMYYYY(f.createdAt) : ''
       };
@@ -1503,6 +1570,7 @@ const Firms = () => {
                   { id: 'all', label: 'All', count: tabCounts.all },
                   { id: 'approved', label: 'Approved', count: tabCounts.approved },
                   { id: 'pending', label: 'Pending', count: tabCounts.pending },
+                  { id: 'rejected', label: 'Rejected', count: tabCounts.rejected },
                   { id: 'active', label: 'Active', count: tabCounts.active },
                   { id: 'inactive', label: 'Inactive', count: tabCounts.inactive }
                 ]}
@@ -1953,32 +2021,32 @@ const Firms = () => {
                         {/* Associated Company */}
                         {isColVisible('company') && (
                           <td className={`p-4 text-slate-700 dark:text-slate-300 ${densityStyles.td}`}>
-                            {company.name ? (
+                            {company.name || firm.companyName ? (
                               <div className="flex items-center gap-2.5">
                                 <div className="w-7 h-7 rounded-lg overflow-hidden bg-slate-100 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 shrink-0 flex items-center justify-center">
                                   {company.logo ? (
                                     <OptimizedImage
                                       src={company.logo}
-                                      alt={company.name || 'Company'}
+                                      alt={company.name || firm.companyName || 'Company'}
                                       className="w-full h-full object-cover"
                                       width={56}
                                     />
                                   ) : (
                                     <span className="text-[10px] font-bold text-slate-500">
-                                      {(company.name || 'C').charAt(0).toUpperCase()}
+                                      {(company.name || firm.companyName || 'C').charAt(0).toUpperCase()}
                                     </span>
                                   )}
                                 </div>
                                 <div>
                                   <div
-                                    onClick={() => navigate(`/companies/${company._id}`)}
+                                    onClick={() => company._id && navigate(`/companies/${company._id}`)}
                                     className="font-semibold text-xs text-slate-900 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer transition-colors"
                                     title="View company"
                                   >
-                                    {company.name}
+                                    {company.name || firm.companyName}
                                   </div>
                                   <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500">
-                                    {company.code}
+                                    {company.code || company.companyCode || firm.companyCode}
                                   </span>
                                 </div>
                               </div>
@@ -1994,8 +2062,13 @@ const Firms = () => {
                             <div>
                               <div className="flex items-center gap-1.5 font-medium text-slate-900 dark:text-slate-200 text-xs">
                                 <FiUser className="text-slate-400 text-xs shrink-0" />
-                                <span>{firm.contactPerson || '-'}</span>
+                                <span>{firm.contactPerson || firm.pocName || '-'}</span>
                               </div>
+                              {firm.pocName && firm.contactPerson && firm.pocName !== firm.contactPerson && (
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 block ml-4">
+                                  POC: {firm.pocName}
+                                </span>
+                              )}
                               {firm.designation && (
                                 <span className="text-[10px] text-slate-400 block font-normal ml-4">
                                   {firm.designation}
@@ -2053,7 +2126,7 @@ const Firms = () => {
                               ) : (
                                 <span className="text-slate-400 text-xs">-</span>
                               )}
-                              {(firm.panCardUrl || firm.tanCertificateUrl || firm.gstCertificateUrl || firm.cancelledChequeUrl || firm.companySealOrSignatureUrl) && (
+                              {(firm.panCardUrl || firm.tanCertificateUrl || firm.gstCertificateUrl || firm.msmeCertificateUrl || firm.cancelledChequeUrl || firm.incorporationCertificateUrl || firm.otherLicensesUrl || firm.companySealOrSignatureUrl) && (
                                 <span
                                   className="inline-flex items-center gap-0.5 text-[9px] font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-1.5 py-0.2 rounded border border-blue-500/20"
                                   title="Statutory documents attached"
@@ -2074,7 +2147,13 @@ const Firms = () => {
                               </span>
                               <span className="text-[10px] text-slate-400 font-mono">
                                 {firm.creditDays ?? 30} days
+                                {Number(firm.cashDiscount) > 0 ? ` • ${firm.cashDiscount}% CD` : ''}
                               </span>
+                              {firm.isOverdue && (
+                                <span className="mt-0.5 text-[9px] font-bold px-1.5 py-0.2 rounded bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                                  Overdue ₹{(firm.overdueAmount ?? 0).toLocaleString('en-IN')}
+                                </span>
+                              )}
                             </div>
                           </td>
                         )}
@@ -2587,6 +2666,12 @@ const Firms = () => {
                         <div className="flex items-center gap-1.5 mt-0.5">
                           <span className="text-[10px] sm:text-[11px] text-blue-100/90 font-mono">ID: {selectedFirm._id}</span>
                           <CopyButton text={selectedFirm._id} size={10} className="text-blue-100/80 hover:text-white" />
+                          {drawerLoading && (
+                            <span className="inline-flex items-center gap-1 ml-1 px-1.5 py-0.5 rounded bg-white/15 text-[10px] text-white/90 font-medium">
+                              <FiLoader className="animate-spin" size={10} />
+                              <span>Syncing</span>
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -2690,8 +2775,13 @@ const Firms = () => {
                               Parent Company
                             </p>
                             <p className="text-sm font-bold text-slate-900 dark:text-white">
-                              {selectedFirm.companyId?.name || 'Not Attached'}
+                              {selectedFirm.companyId?.name || selectedFirm.companyName || 'Not Attached'}
                             </p>
+                            {(selectedFirm.companyId?.code || selectedFirm.companyId?.companyCode || selectedFirm.companyCode) && (
+                              <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                                {selectedFirm.companyId?.code || selectedFirm.companyId?.companyCode || selectedFirm.companyCode}
+                              </p>
+                            )}
                           </div>
                         </div>
 
@@ -2751,6 +2841,19 @@ const Firms = () => {
                         </div>
                       </div>
 
+                      {/* Rejection Reason Banner */}
+                      {(selectedFirm.approvalStatus || '').toUpperCase() === 'REJECTED' && selectedFirm.rejectionReason && (
+                        <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-500/30 flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-300">
+                          <FiAlertCircle className="text-base shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                          <div>
+                            <p className="font-bold uppercase text-[10px] tracking-wider text-rose-600 dark:text-rose-400">
+                              Rejection Reason
+                            </p>
+                            <p className="mt-0.5 font-medium">{selectedFirm.rejectionReason}</p>
+                          </div>
+                        </div>
+                      )}
+
                       {/* Grid 1: Business Profile & Contact Rep */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         {/* Business Profile & Entity Type */}
@@ -2803,9 +2906,14 @@ const Firms = () => {
                           </p>
                           <div className="space-y-2">
                             <div>
-                              <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider block mb-0.5">Name & Designation</span>
+                              <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider block mb-0.5">Name &amp; Designation</span>
                               <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                                {selectedFirm.contactPerson || '-'}
+                                {selectedFirm.contactPerson || selectedFirm.pocName || '-'}
+                                {selectedFirm.pocName && selectedFirm.contactPerson && selectedFirm.pocName !== selectedFirm.contactPerson && (
+                                  <span className="text-slate-500 dark:text-slate-400 text-[10px] font-normal block">
+                                    POC: {selectedFirm.pocName}
+                                  </span>
+                                )}
                                 {selectedFirm.designation && (
                                   <span className="text-slate-400 text-[10px] font-normal block">
                                     {selectedFirm.designation}
@@ -2892,11 +3000,31 @@ const Firms = () => {
                                 {selectedFirm.creditDays ?? 30} Days
                               </span>
                             </div>
+                            {(selectedFirm.requestedCreditLimit !== undefined || selectedFirm.requestedCreditDays !== undefined) && (
+                              <div className="flex justify-between items-center text-xs">
+                                <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Requested Terms</span>
+                                <span className="font-medium text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                                  ₹{(selectedFirm.requestedCreditLimit ?? 0).toLocaleString('en-IN')} / {selectedFirm.requestedCreditDays ?? 30}d
+                                </span>
+                              </div>
+                            )}
                             <div className="flex justify-between items-center text-xs">
                               <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Cash Discount</span>
                               <span className="font-bold text-xs text-emerald-600 dark:text-emerald-400 font-mono">
                                 {selectedFirm.cashDiscount ?? 0}%
                               </span>
+                            </div>
+                            <div className="flex justify-between items-center text-xs pt-1 border-t border-slate-200/60 dark:border-white/5">
+                              <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Overdue Status</span>
+                              {selectedFirm.isOverdue ? (
+                                <span className="font-bold text-xs text-rose-600 dark:text-rose-400 font-mono">
+                                  Overdue (₹{(selectedFirm.overdueAmount ?? 0).toLocaleString('en-IN')})
+                                </span>
+                              ) : (
+                                <span className="font-semibold text-xs text-emerald-600 dark:text-emerald-400">
+                                  No Overdue
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -3151,6 +3279,14 @@ const Firms = () => {
                                 {selectedFirm.declarationAgreed ? 'Agreed & Signed' : 'Self Declared'}
                               </span>
                             </div>
+                            {selectedFirm.signatoryDate && (
+                              <div className="flex justify-between items-center text-xs">
+                                <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Signatory Date</span>
+                                <span className="font-mono text-xs text-slate-600 dark:text-slate-300">
+                                  {formatDateDDMMYYYY(selectedFirm.signatoryDate)}
+                                </span>
+                              </div>
+                            )}
                             {selectedFirm.companySealOrSignatureUrl && (
                               <div className="pt-2 border-t border-slate-200/60 dark:border-white/5 flex items-center justify-between">
                                 <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Stamp / Signature Proof</span>
@@ -3175,32 +3311,85 @@ const Firms = () => {
                       </div>
 
                       {/* Audit & Submitter Metadata */}
-                      <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
-                        <div>
-                          <span className="text-[10px] uppercase font-bold text-slate-400">Submitted By</span>
-                          <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-0.5">
-                            {selectedFirm.submittedBy?.email || selectedFirm.submittedBy?.phone || 'Sales Executive / Admin'}
-                          </p>
-                          {selectedFirm.submittedBy?.role && (
-                            <span className="inline-block mt-1 text-[9px] font-extrabold uppercase px-1.5 py-0.2 bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded">
-                              {selectedFirm.submittedBy.role}
-                            </span>
-                          )}
-                          <p className="text-slate-400 text-[10px] mt-1">
-                            Registered on: {selectedFirm.createdAt ? formatDateTimeDDMMYYYY(selectedFirm.createdAt) : '-'}
-                          </p>
-                        </div>
+                      {(() => {
+                        const submitter =
+                          selectedFirm.submittedBy ||
+                          selectedFirm.createdBy ||
+                          selectedFirm.creator ||
+                          selectedFirm.salesPerson ||
+                          selectedFirm.salesExecutive ||
+                          null;
+                        const submitterDisplayName =
+                          submitter?.fullName ||
+                          `${submitter?.firstName || ''} ${submitter?.lastName || ''}`.trim() ||
+                          selectedFirm.submittedByName ||
+                          selectedFirm.creatorName ||
+                          selectedFirm.createdByName ||
+                          submitter?.email ||
+                          submitter?.phone ||
+                          'Sales Executive / Admin';
+                        const reviewer = selectedFirm.reviewedBy || null;
+                        const reviewerDisplayName = reviewer
+                          ? `${reviewer.firstName || ''} ${reviewer.lastName || ''}`.trim() ||
+                            reviewer.email ||
+                            'Operations / Admin'
+                          : 'Operations / Admin';
 
-                        <div>
-                          <span className="text-[10px] uppercase font-bold text-slate-400">Reviewed / Updated</span>
-                          <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-0.5">
-                            {selectedFirm.reviewedBy?.email || 'Operations / Admin'}
-                          </p>
-                          <p className="text-slate-400 text-[10px] mt-1">
-                            Last modified: {selectedFirm.updatedAt ? formatDateTimeDDMMYYYY(selectedFirm.updatedAt) : '-'}
-                          </p>
-                        </div>
-                      </div>
+                        return (
+                          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
+                            <div>
+                              <span className="text-[10px] uppercase font-bold text-slate-400">Submitted By</span>
+                              <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 mt-0.5">
+                                {submitterDisplayName}
+                              </p>
+                              {(submitter?.email || submitter?.phone) && submitterDisplayName !== (submitter?.email || submitter?.phone) && (
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  {submitter?.email || submitter?.phone}
+                                </p>
+                              )}
+                              {submitter?.role && (
+                                <span className="inline-block mt-1 text-[9px] font-extrabold uppercase px-1.5 py-0.2 bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded">
+                                  {submitter.role}
+                                </span>
+                              )}
+                              <p className="text-slate-400 text-[10px] mt-1">
+                                Registered on: {selectedFirm.createdAt ? formatDateTimeDDMMYYYY(selectedFirm.createdAt) : '-'}
+                              </p>
+                            </div>
+
+                            <div>
+                              <span className="text-[10px] uppercase font-bold text-slate-400">Reviewed / Updated</span>
+                              <div className="flex items-center gap-2 mt-0.5">
+                                {reviewer?.profileImage && (
+                                  <img
+                                    src={reviewer.profileImage}
+                                    alt={reviewerDisplayName}
+                                    className="w-6 h-6 rounded-full object-cover border border-slate-200 dark:border-white/15 shrink-0"
+                                  />
+                                )}
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">
+                                    {reviewerDisplayName}
+                                  </p>
+                                  {reviewer?.email && reviewerDisplayName !== reviewer.email && (
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                      {reviewer.email}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                              {reviewer?.role && (
+                                <span className="inline-block mt-1 text-[9px] font-extrabold uppercase px-1.5 py-0.2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded">
+                                  {reviewer.role}
+                                </span>
+                              )}
+                              <p className="text-slate-400 text-[10px] mt-1">
+                                Last modified: {selectedFirm.updatedAt ? formatDateTimeDDMMYYYY(selectedFirm.updatedAt) : '-'}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   ) : (
                     /* ================= EDIT FIRM FORM ================= */
