@@ -155,6 +155,121 @@ const getDealerRowErrors = (dealer, companyId, selectedCompanyCode) => {
   return errors;
 };
 
+const firstArray = (...candidates) => candidates.find(Array.isArray) || [];
+
+const resolveNumericCount = (explicitCount, listVal) => {
+  if (typeof explicitCount === 'number' && Number.isFinite(explicitCount)) return explicitCount;
+  if (Array.isArray(listVal)) return listVal.length;
+  return undefined;
+};
+
+const normalizeBreakdownEntry = (item) => {
+  if (typeof item === 'string') {
+    return { rowLabel: null, name: item, meta: '', reason: '' };
+  }
+  if (!item || typeof item !== 'object') {
+    return { rowLabel: null, name: String(item ?? ''), meta: '', reason: '' };
+  }
+
+  const rowNum = item.row ?? item.rowNumber ?? item.line;
+  const rowLabel =
+    rowNum !== undefined && rowNum !== null && rowNum !== ''
+      ? `Row ${rowNum}`
+      : typeof item.index === 'number'
+        ? `Row ${item.index + 1}`
+        : null;
+
+  const baseName = item.dealerName || item.firmName || item.name || item.dealer?.dealerName || item.dealer?.firmName || '';
+  const branch = item.branchName || item.dealer?.branchName || '';
+  const name = baseName && branch && !baseName.toLowerCase().includes(branch.toLowerCase())
+    ? `${baseName} - ${branch}`
+    : baseName;
+
+  const meta = [
+    item.firmCode || item.dealer?.firmCode,
+    item.companyCode || item.dealer?.companyCode,
+    item.phone || item.dealer?.phone,
+    item.gstin || item.dealer?.gstin
+  ]
+    .filter(Boolean)
+    .join(' • ');
+
+  const reason = item.reason || item.skipReason || item.message || item.error || item.note || '';
+
+  if (!name && !meta && !reason) {
+    return { rowLabel, name: JSON.stringify(item), meta: '', reason: '' };
+  }
+
+  return { rowLabel, name, meta, reason };
+};
+
+const extractUploadBreakdown = (data = {}) => {
+  const summary = data.summary || data.details || data.breakdown || {};
+  const resultsList = Array.isArray(data.results) ? data.results : [];
+
+  const createdList = firstArray(
+    data.createdFirms,
+    data.createdRows,
+    data.createdDealers,
+    Array.isArray(data.created) ? data.created : null,
+    Array.isArray(summary.created) ? summary.created : null
+  );
+  const updatedList = firstArray(
+    data.updatedFirms,
+    data.updatedRows,
+    data.updatedDealers,
+    Array.isArray(data.updated) ? data.updated : null,
+    Array.isArray(summary.updated) ? summary.updated : null
+  );
+  const skippedFromResults = resultsList.filter(
+    (r) => String(r?.status || r?.action || '').toLowerCase() === 'skipped'
+  );
+  const skippedList = firstArray(
+    data.skippedRows,
+    data.skippedDealers,
+    data.skippedFirms,
+    data.skippedList,
+    data.skippedItems,
+    data.skippedRecords,
+    Array.isArray(data.skipped) ? data.skipped : null,
+    Array.isArray(summary.skipped) ? summary.skipped : null,
+    skippedFromResults.length > 0 ? skippedFromResults : null
+  );
+  const failedFromResults = resultsList.filter((r) =>
+    ['failed', 'error'].includes(String(r?.status || r?.action || '').toLowerCase())
+  );
+  const errorsList = firstArray(
+    data.errors,
+    data.failedRows,
+    data.failedDealers,
+    data.failedFirms,
+    Array.isArray(data.failed) ? data.failed : null,
+    Array.isArray(summary.errors) ? summary.errors : null,
+    failedFromResults.length > 0 ? failedFromResults : null
+  );
+
+  return {
+    created: resolveNumericCount(
+      data.createdCount ?? data.insertedCount ?? summary.createdCount ?? (typeof data.created === 'number' ? data.created : undefined),
+      createdList.length > 0 ? createdList : data.created
+    ),
+    updated: resolveNumericCount(
+      data.updatedCount ?? summary.updatedCount ?? (typeof data.updated === 'number' ? data.updated : undefined),
+      updatedList.length > 0 ? updatedList : data.updated
+    ),
+    skipped: resolveNumericCount(
+      data.skippedCount ?? summary.skippedCount ?? (typeof data.skipped === 'number' ? data.skipped : undefined),
+      skippedList.length > 0 ? skippedList : data.skipped
+    ),
+    failed: resolveNumericCount(
+      data.failedCount ?? data.errorCount ?? summary.failedCount ?? (typeof data.failed === 'number' ? data.failed : undefined),
+      errorsList.length > 0 ? errorsList : data.failed
+    ),
+    skippedList,
+    errors: errorsList
+  };
+};
+
 const extractUploadedFirmIds = (data = {}) => {
   const directIds = [
     ...(Array.isArray(data.firmIds) ? data.firmIds : []),
@@ -360,7 +475,7 @@ const BulkFirmUploadModal = ({
       }
       const data = res?.data?.data || res?.data || {};
       const uploadedFirmIds = extractUploadedFirmIds(data);
-      setUploadResult({ ...data, uploadedFirmIds });
+      setUploadResult({ ...data, message: data.message || res?.data?.message, uploadedFirmIds });
       toast.success(res?.data?.message || 'Dealer sheet uploaded successfully.');
       if (typeof onSuccess === 'function') {
         await onSuccess({ uploadedFirmIds, defaultApprovalStatus, result: data });
@@ -449,7 +564,7 @@ const BulkFirmUploadModal = ({
       const res = await bulkUploadFirmsApi(payload);
       const data = res?.data?.data || res?.data || {};
       const uploadedFirmIds = extractUploadedFirmIds(data);
-      setUploadResult({ ...data, uploadedFirmIds });
+      setUploadResult({ ...data, message: data.message || res?.data?.message, uploadedFirmIds });
       toast.success(res?.data?.message || `Bulk uploaded ${activeRows.length} dealer(s).`);
       if (typeof onSuccess === 'function') {
         await onSuccess({ uploadedFirmIds, defaultApprovalStatus, result: data });
@@ -470,19 +585,7 @@ const BulkFirmUploadModal = ({
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   };
 
-  const resultStats = uploadResult
-    ? {
-        created: uploadResult.createdCount ?? uploadResult.created ?? uploadResult.insertedCount,
-        updated: uploadResult.updatedCount ?? uploadResult.updated,
-        skipped: uploadResult.skippedCount ?? uploadResult.skipped,
-        failed: uploadResult.failedCount ?? uploadResult.failed,
-        errors: Array.isArray(uploadResult.errors)
-          ? uploadResult.errors
-          : Array.isArray(uploadResult.failedRows)
-            ? uploadResult.failedRows
-            : []
-      }
-    : null;
+  const resultStats = uploadResult ? extractUploadBreakdown(uploadResult) : null;
 
   return createPortal(
     <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4">
@@ -713,13 +816,68 @@ const BulkFirmUploadModal = ({
                     )}
                   </div>
                 )}
+                {resultStats.skippedList.length > 0 ? (
+                  <div className="pt-2 border-t border-emerald-500/20 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                      <span>Skipped Firms / Dealers ({resultStats.skippedList.length})</span>
+                      {!updateExisting && (
+                        <span className="text-[10px] font-medium text-amber-600/90 dark:text-amber-400/90">
+                          Enable &ldquo;Update Existing&rdquo; to overwrite duplicates
+                        </span>
+                      )}
+                    </div>
+                    <div className="max-h-48 overflow-y-auto custom-scrollbar rounded-xl bg-amber-500/10 border border-amber-500/20 divide-y divide-amber-500/15">
+                      {resultStats.skippedList.map((skipItem, idx) => {
+                        const entry = normalizeBreakdownEntry(skipItem);
+                        return (
+                          <div
+                            key={idx}
+                            className="px-3 py-2 text-[11px] flex flex-col sm:flex-row sm:items-center justify-between gap-1"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {entry.rowLabel && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-800 dark:text-amber-200 font-mono text-[10px] font-bold shrink-0">
+                                    {entry.rowLabel}
+                                  </span>
+                                )}
+                                <span className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                                  {entry.name || `Dealer #${idx + 1}`}
+                                </span>
+                              </div>
+                              {entry.meta && (
+                                <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                  {entry.meta}
+                                </p>
+                              )}
+                            </div>
+                            <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300 shrink-0">
+                              {entry.reason || 'Skipped (duplicate / already exists)'}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  Number(resultStats.skipped) > 0 && (
+                    <div className="pt-2 border-t border-emerald-500/20 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                      {resultStats.skipped} matching/duplicate dealer(s) were skipped.
+                      {!updateExisting ? ' Enable "Update Existing" to overwrite matching firms.' : ''}
+                    </div>
+                  )
+                )}
                 {resultStats.errors.length > 0 && (
                   <div className="max-h-32 overflow-y-auto text-[11px] text-rose-600 dark:text-rose-400 space-y-1 pt-1 border-t border-emerald-500/20">
-                    {resultStats.errors.map((errItem, idx) => (
-                      <div key={idx}>
-                        • {typeof errItem === 'string' ? errItem : errItem.message || errItem.error || JSON.stringify(errItem)}
-                      </div>
-                    ))}
+                    {resultStats.errors.map((errItem, idx) => {
+                      const entry = normalizeBreakdownEntry(errItem);
+                      return (
+                        <div key={idx}>
+                          • {entry.rowLabel ? `${entry.rowLabel}: ` : ''}
+                          {[entry.name, entry.meta, entry.reason].filter(Boolean).join(' — ')}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

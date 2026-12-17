@@ -870,9 +870,9 @@ const Categories = () => {
                     <th className="px-5 py-3.5 text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                       Category & Code
                     </th>
-                    <th className="px-4 py-3.5 text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
+                    {/* <th className="px-4 py-3.5 text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                       Description
-                    </th>
+                    </th> */}
                     <th className="px-3 py-3.5 text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider text-center">
                       Products
                     </th>
@@ -1015,11 +1015,11 @@ const Categories = () => {
                           </td>
 
                           {/* Description */}
-                          <td className="px-4 py-3 max-w-xs">
+                          {/* <td className="px-4 py-3 max-w-xs">
                             <p className="text-xs text-slate-600 dark:text-slate-300 truncate" title={category.description}>
                               {category.description || '—'}
                             </p>
-                          </td>
+                          </td> */}
 
                           {/* Products Count */}
                           <td className="px-3 py-3 text-center">
@@ -1170,7 +1170,7 @@ const Categories = () => {
                     type="button"
                     onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
                     disabled={currentPage === 1}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                    className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
                   >
                     Previous
                   </button>
@@ -1180,7 +1180,7 @@ const Categories = () => {
                       key={pageNum}
                       type="button"
                       onClick={() => setCurrentPage(pageNum)}
-                      className={`min-w-8 h-8 px-2 rounded-xl text-xs font-bold transition-all ${currentPage === pageNum
+                      className={`min-w-8 h-8 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${currentPage === pageNum
                           ? 'bg-blue-600 text-white shadow-sm'
                           : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5'
                         }`}
@@ -1193,7 +1193,7 @@ const Categories = () => {
                     type="button"
                     onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
                     disabled={currentPage === totalPages}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                    className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
                   >
                     Next
                   </button>
