@@ -25,8 +25,10 @@ const PurchaseOrders = lazy(() => import('@/pages/orders/PurchaseOrders'));
 const BillingQueue = lazy(() => import('@/pages/orders/BillingQueue'));
 const Reports = lazy(() => import('@/pages/common/Reports'));
 const Users = lazy(() => import('@/pages/users/Users'));
+const UserPermissions = lazy(() => import('@/pages/users/UserPermissions'));
 const Profile = lazy(() => import('@/pages/common/Profile'));
 const Settings = lazy(() => import('@/pages/settings/Settings'));
+const Maintenance = lazy(() => import('@/pages/settings/Maintenance'));
 
 function App() {
   return (
@@ -76,11 +78,14 @@ function App() {
                         <Route path="/orders" element={<Navigate to="/purchase-orders" replace />} />
                         <Route path="/reports" element={<Reports />} />
                         <Route path="/users" element={<Users />} />
+                        <Route path="/users/permissions" element={<UserPermissions />} />
                         <Route path="/users/:id" element={<Users />} />
 
                         {/* Common & Backward-compatible aliases */}
                         <Route path="/profile" element={<Profile />} />
                         <Route path="/settings" element={<Settings />} />
+                        <Route path="/maintenance" element={<Maintenance />} />
+                        <Route path="/settings/maintenance" element={<Navigate to="/maintenance" replace />} />
                         <Route path="/panel-settings" element={<Navigate to="/settings" replace />} />
                         <Route path="/users/list" element={<Navigate to="/users" replace />} />
                         <Route path="/users/list/:id" element={<Users />} />

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { jwtDecode } from 'jwt-decode';
 import {
   api,
@@ -6,15 +6,17 @@ import {
   sendLoginOtpApi,
   verifyLoginOtpApi,
   sendRegisterOtpApi,
-  verifyRegisterOtpApi
+  verifyRegisterOtpApi,
+  getPermissionsCatalogApi
 } from '../api/axios';
-import { DEFAULT_ROLE_PERMISSIONS } from '../utils/rbac';
+import { DEFAULT_ROLE_PERMISSIONS, checkPermission } from '../utils/rbac';
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [userPermissions, setUserPermissions] = useState([]);
+  const [permissionsLoaded, setPermissionsLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -87,37 +89,54 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   useEffect(() => {
+    let isMounted = true;
     const loadPermissions = async () => {
       if (!user) {
         setUserPermissions([]);
+        setPermissionsLoaded(false);
         return;
       }
       const userRole = (user.role || '').toLowerCase();
       if (userRole === 'admin') {
         setUserPermissions(DEFAULT_ROLE_PERMISSIONS.admin);
+        setPermissionsLoaded(true);
         return;
       }
+
+      if (Array.isArray(user.permissions)) {
+        setUserPermissions(user.permissions);
+        setPermissionsLoaded(true);
+        return;
+      }
+
       try {
-        const token = sessionStorage.getItem('accessToken') || user.token;
-        const res = await api.get('/admin/permissions', {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        const data = res.data || {};
-        const mappings = data.mappings || data.roleMappings || data.logs || [];
-        const userRoleMapping = mappings.find(m => (m.role || '').toLowerCase() === userRole);
-        if (userRoleMapping) {
-          setUserPermissions(userRoleMapping.permissions || []);
+        const res = await getPermissionsCatalogApi();
+        if (!isMounted) return;
+        const roleDefaults = res?.data?.data?.roleDefaults || res?.data?.roleDefaults || {};
+        const upperRole = userRole.toUpperCase();
+        if (Array.isArray(roleDefaults[upperRole])) {
+          setUserPermissions(roleDefaults[upperRole]);
         } else {
           setUserPermissions(DEFAULT_ROLE_PERMISSIONS[userRole] || []);
         }
-      } catch (err) {
-        console.error('Failed to fetch user permissions, using fallback:', err);
+      } catch {
+        if (!isMounted) return;
         setUserPermissions(DEFAULT_ROLE_PERMISSIONS[userRole] || []);
+      } finally {
+        if (isMounted) setPermissionsLoaded(true);
       }
     };
 
     loadPermissions();
+    return () => {
+      isMounted = false;
+    };
   }, [user]);
+
+  const hasPermission = useCallback(
+    (permissionOrList) => checkPermission(permissionOrList, userPermissions, user?.role),
+    [userPermissions, user?.role]
+  );
 
   const persistAuthSession = (resData = {}, fallbackRole = 'ADMIN') => {
     const payload = resData.data || resData;
@@ -251,7 +270,9 @@ export const AuthProvider = ({ children }) => {
       resetPassword,
       refreshAuthToken,
       loading,
-      userPermissions
+      userPermissions,
+      permissionsLoaded,
+      hasPermission
     }}>
       {!loading && children}
     </AuthContext.Provider>

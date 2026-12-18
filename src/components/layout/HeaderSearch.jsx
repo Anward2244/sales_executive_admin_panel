@@ -72,7 +72,7 @@ const getTypeIcon = (type) => {
 };
 
 const HeaderSearch = () => {
-  const { user, userPermissions } = useAuth();
+  const { user, userPermissions, hasPermission } = useAuth();
   const { isDark } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
@@ -141,19 +141,21 @@ const HeaderSearch = () => {
       ]);
 
       const isAdminRole = String(user.role || '').toLowerCase() === 'admin';
-      const isBillingRole = ['billing', 'billing_team'].includes(String(user.role || '').toLowerCase());
+      const canViewAllProducts = isAdminRole || hasPermission?.(['VIEW_PRODUCTS', 'MANAGE_PRODUCTS']);
+      const canManageCategories = isAdminRole || hasPermission?.('MANAGE_CATEGORIES');
+      const canViewAllOrders = isAdminRole || hasPermission?.('VIEW_PURCHASE_ORDERS');
       const myUserId = String(user._id || user.id || '');
       const rawProducts = extractList(prodRes, 'products');
       const rawCategories = extractList(catRes, 'categories');
       const rawOrders = extractList(orderRes, 'purchaseOrders', 'orders');
 
       setSearchData({
-        products: isAdminRole ? rawProducts : rawProducts.filter((p) => p.isActive !== false),
-        categories: isAdminRole ? rawCategories : rawCategories.filter((c) => c.isActive !== false),
+        products: canViewAllProducts ? rawProducts : rawProducts.filter((p) => p.isActive !== false),
+        categories: canManageCategories ? rawCategories : rawCategories.filter((c) => c.isActive !== false),
         users: extractList(userRes, 'users'),
         companies: extractList(compRes, 'companies'),
         firms: extractList(firmRes, 'firms'),
-        orders: (isAdminRole || isBillingRole)
+        orders: (canViewAllOrders || !canOrders)
           ? rawOrders
           : rawOrders.filter((o) => {
               const execId = o.salesExecutiveId?._id || o.salesExecutiveId?.id || o.salesExecutiveId || o.createdBy?._id || o.createdBy;
@@ -167,7 +169,7 @@ const HeaderSearch = () => {
     } finally {
       setIsLoadingData(false);
     }
-  }, [user, userPermissions, dataFetched, isLoadingData]);
+  }, [user, userPermissions, hasPermission, dataFetched, isLoadingData]);
 
   // Fetch data on mount if user is logged in
   useEffect(() => {
@@ -340,8 +342,11 @@ const HeaderSearch = () => {
         const text = `${o._id || ''} ${o.id || ''} ${o.poNumber || ''} ${o.orderNumber || ''} ${compName} ${firmName} ${repName} ${o.status || ''} ${itemsText}`.toLowerCase();
         return terms.every((term) => text.includes(term));
       });
+      const currentMenus = getAccessibleMenus(userPermissions, user?.role);
+      const canOrdersPage = isRouteAllowed('/purchase-orders', currentMenus, user?.role);
+      const canBillingPage = isRouteAllowed('/purchase-orders/billing', currentMenus, user?.role);
       const isBillingRole = ['billing', 'billing_team'].includes(String(user?.role || '').toLowerCase());
-      const orderTargetUrl = isBillingRole ? '/purchase-orders/billing' : '/purchase-orders';
+      const orderTargetUrl = (!canOrdersPage || isBillingRole) && canBillingPage ? '/purchase-orders/billing' : '/purchase-orders';
       results = results.concat(matchedOrders.map((o) => {
         const compName = typeof o.companyId === 'object' ? (o.companyId?.name || '') : (o.companyName || '');
         const firmName = typeof o.firmId === 'object' ? (o.firmId?.firmName || '') : '';
@@ -382,7 +387,7 @@ const HeaderSearch = () => {
     }, 150);
 
     return () => clearTimeout(timeoutId);
-  }, [searchQuery, searchData, dataFetched, user, fetchAllData]);
+  }, [searchQuery, searchData, dataFetched, user, userPermissions, fetchAllData]);
 
   // Keyboard navigation within suggestions dropdown
   const handleKeyDown = (e) => {

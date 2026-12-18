@@ -140,8 +140,9 @@ const INITIAL_PRODUCT_FORM = {
 };
 
 const Products = () => {
-  const { user } = useAuth();
-  const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin';
+  const { user, hasPermission } = useAuth();
+  const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin' || Boolean(hasPermission?.('MANAGE_PRODUCTS'));
+  const canViewAllProducts = isAdmin || Boolean(hasPermission?.('VIEW_PRODUCTS'));
   // Data States
   const [products, setProducts] = useState([]);
   const [companies, setCompanies] = useState([]);
@@ -409,8 +410,8 @@ const Products = () => {
   const filteredProducts = useMemo(() => {
     return products
       .filter((product) => {
-        // Status Filter (Sales Executives only see active catalog products)
-        if (!isAdmin && product.isActive === false) return false;
+        // Status Filter (Sales Executives without VIEW_PRODUCTS only see active catalog products)
+        if (!canViewAllProducts && product.isActive === false) return false;
         if (selectedStatusFilter === 'ACTIVE' && !product.isActive) return false;
         if (selectedStatusFilter === 'INACTIVE' && product.isActive) return false;
 
@@ -512,7 +513,7 @@ const Products = () => {
         if (sortBy === 'oldest') return new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
         return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
       });
-  }, [products, debouncedSearchQuery, selectedCompanyFilter, selectedCategoryFilter, selectedLocationFilter, selectedBrandFilter, selectedStatusFilter, sortBy, categories]);
+  }, [products, debouncedSearchQuery, selectedCompanyFilter, selectedCategoryFilter, selectedLocationFilter, selectedBrandFilter, selectedStatusFilter, sortBy, categories, canViewAllProducts]);
 
   // Product & variant count statistics
   const { activeCount, inactiveCount, totalVariantsCount } = useMemo(() => {

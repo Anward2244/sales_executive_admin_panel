@@ -28,6 +28,7 @@ import { formatEntityCode, formatPhone, formatGSTIN, formatPincode, formatCompac
 import { validateEntityCode, validatePhone, validateEmail, validateGSTIN, validatePincode } from '@/utils/validators';
 import { SegmentedTabs, StatusBadge } from '@/components/ui';
 import { getPollingInterval, isPollingEnabled } from '@/utils/browserNotifications';
+import { useAuth } from '@/context/AuthContext';
 
 const INITIAL_ONBOARD_FORM = {
   companyId: '',
@@ -57,6 +58,10 @@ const PRESET_REJECTION_REASONS = [
 ];
 
 const FirmOnboarding = () => {
+  const { user, hasPermission } = useAuth();
+  const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin';
+  const canManageFirms = isAdmin || Boolean(hasPermission?.('MANAGE_FIRMS'));
+  const canReviewFirms = isAdmin || Boolean(hasPermission?.('REVIEW_FIRMS'));
   const navigate = useNavigate();
 
   // Requests state
@@ -860,13 +865,15 @@ const FirmOnboarding = () => {
               <span>Export</span>
             </button>
 
-            <button
-              onClick={handleOpenOnboardModal}
-              className="px-4 py-2 text-xs font-bold text-white rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-md shadow-blue-500/20 hover:shadow-lg hover:shadow-blue-500/30 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
-            >
-              <FiPlus className="text-base" />
-              <span>New Onboard Request</span>
-            </button>
+            {canManageFirms && (
+              <button
+                onClick={handleOpenOnboardModal}
+                className="px-4 py-2 text-xs font-bold text-white rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-md shadow-blue-500/20 hover:shadow-lg hover:shadow-blue-500/30 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
+              >
+                <FiPlus className="text-base" />
+                <span>New Onboard Request</span>
+              </button>
+            )}
           </div>
         }
       />
@@ -1251,25 +1258,29 @@ const FirmOnboarding = () => {
                         <div className="flex items-center justify-end gap-2">
                           {isPending ? (
                             <>
-                              <button
-                                onClick={() => handleOpenReviewModal(item, 'APPROVED')}
-                                disabled={isProcessing}
-                                className="px-3 py-1.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs hover:shadow-emerald-500/20 transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50"
-                                title="Approve Request"
-                              >
-                                <FiCheck size={14} />
-                                <span>Approve</span>
-                              </button>
+                              {canReviewFirms && (
+                                <>
+                                  <button
+                                    onClick={() => handleOpenReviewModal(item, 'APPROVED')}
+                                    disabled={isProcessing}
+                                    className="px-3 py-1.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs hover:shadow-emerald-500/20 transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50"
+                                    title="Approve Request"
+                                  >
+                                    <FiCheck size={14} />
+                                    <span>Approve</span>
+                                  </button>
 
-                              <button
-                                onClick={() => handleOpenReviewModal(item, 'REJECTED')}
-                                disabled={isProcessing}
-                                className="px-3 py-1.5 text-xs font-bold rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50"
-                                title="Reject Request"
-                              >
-                                <FiX size={14} />
-                                <span>Reject</span>
-                              </button>
+                                  <button
+                                    onClick={() => handleOpenReviewModal(item, 'REJECTED')}
+                                    disabled={isProcessing}
+                                    className="px-3 py-1.5 text-xs font-bold rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50"
+                                    title="Reject Request"
+                                  >
+                                    <FiX size={14} />
+                                    <span>Reject</span>
+                                  </button>
+                                </>
+                              )}
 
                               <button
                                 onClick={() => setSelectedRequest(item)}
@@ -1948,7 +1959,7 @@ const FirmOnboarding = () => {
                     ID: {selectedRequest._id}
                   </div>
                   <div className="flex items-center gap-2">
-                    {(selectedRequest.approvalStatus || 'PENDING').toUpperCase() === 'PENDING' && (
+                    {canReviewFirms && (selectedRequest.approvalStatus || 'PENDING').toUpperCase() === 'PENDING' && (
                       <>
                         <button
                           onClick={() => {

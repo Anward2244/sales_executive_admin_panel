@@ -187,10 +187,15 @@ const SAMPLE_PO_BODY = {
 };
 
 const PurchaseOrders = () => {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const { confirm: confirmDialog } = useConfirm() || {};
   const { toast } = useToast();
   const isAdmin = !user?.role || String(user?.role).toLowerCase() === 'admin';
+  const canViewAllOrders = isAdmin || Boolean(hasPermission?.('VIEW_PURCHASE_ORDERS'));
+  const canApproveOrders = isAdmin || Boolean(hasPermission?.('APPROVE_PURCHASE_ORDERS'));
+  const canRejectOrders = isAdmin || Boolean(hasPermission?.('REJECT_PURCHASE_ORDERS'));
+  const canDispatchOrders = isAdmin || Boolean(hasPermission?.('DISPATCH_PURCHASE_ORDERS'));
+  const canManageInvoices = isAdmin || Boolean(hasPermission?.('MANAGE_INVOICES'));
 
   const location = useLocation();
   const navigate = useNavigate();
@@ -343,7 +348,7 @@ const PurchaseOrders = () => {
           ? resData
           : [];
       const currentUserId = String(user?._id || user?.id || '');
-      const orderList = isAdmin
+      const orderList = canViewAllOrders
         ? rawOrderList
         : rawOrderList.filter((o) => {
             const execId = o.salesExecutiveId?._id || o.salesExecutiveId?.id || o.salesExecutiveId || o.createdBy?._id || o.createdBy;
@@ -357,7 +362,7 @@ const PurchaseOrders = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [isAdmin, user?._id, user?.id]);
+  }, [canViewAllOrders, user?._id, user?.id]);
 
   useEffect(() => {
     fetchOrders(false);
@@ -1715,7 +1720,7 @@ const PurchaseOrders = () => {
                       const BadgeIcon = badge.icon;
                       const isPending = status === 'PENDING';
                       const isDispatchable = status === 'APPROVED' || status === 'BILLED';
-                      const canManageInvoice = isAdmin && ['APPROVED', 'BILLED', 'DISPATCHED'].includes(status);
+                      const canManageInvoice = canManageInvoices && ['APPROVED', 'BILLED', 'DISPATCHED'].includes(status);
                       const invoiceMeta = getOrderInvoiceMeta(order);
 
                       return (
@@ -2063,40 +2068,44 @@ const PurchaseOrders = () => {
                                   </button>
                                 )}
 
-                                {/* Admin Status Transitions */}
-                                {isAdmin && isPending && (
+                                {/* Status Transitions */}
+                                {isPending && (canApproveOrders || canRejectOrders) && (
                                   <>
                                     {/* Approve (PATCH /purchase-orders/{id}/approve) */}
-                                    <button
-                                      type="button"
-                                      onClick={() => handleApproveOrder(order)}
-                                      disabled={actionLoadingId === order._id}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 border border-emerald-200/60 dark:border-emerald-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
-                                      title="Approve Purchase Order (PATCH /approve)"
-                                    >
-                                      {actionLoadingId === order._id ? (
-                                        <FiLoader className="text-xs animate-spin" />
-                                      ) : (
-                                        <FiCheck size={12} />
-                                      )}
-                                      <span>Approve</span>
-                                    </button>
+                                    {canApproveOrders && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleApproveOrder(order)}
+                                        disabled={actionLoadingId === order._id}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 border border-emerald-200/60 dark:border-emerald-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
+                                        title="Approve Purchase Order (PATCH /approve)"
+                                      >
+                                        {actionLoadingId === order._id ? (
+                                          <FiLoader className="text-xs animate-spin" />
+                                        ) : (
+                                          <FiCheck size={12} />
+                                        )}
+                                        <span>Approve</span>
+                                      </button>
+                                    )}
 
                                     {/* Reject (PATCH /purchase-orders/{id}/reject) */}
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenRejectModal(order)}
-                                      disabled={actionLoadingId === order._id}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/60 dark:border-rose-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
-                                      title="Reject Purchase Order with Reason (PATCH /reject)"
-                                    >
-                                      <FiX size={12} />
-                                      <span>Reject</span>
-                                    </button>
+                                    {canRejectOrders && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenRejectModal(order)}
+                                        disabled={actionLoadingId === order._id}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/60 dark:border-rose-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
+                                        title="Reject Purchase Order with Reason (PATCH /reject)"
+                                      >
+                                        <FiX size={12} />
+                                        <span>Reject</span>
+                                      </button>
+                                    )}
                                   </>
                                 )}
 
-                                {isAdmin && isDispatchable && (
+                                {canDispatchOrders && isDispatchable && (
                                   /* Dispatch (PATCH /purchase-orders/{id}/dispatch) */
                                   <button
                                     type="button"
@@ -2622,7 +2631,7 @@ const PurchaseOrders = () => {
                   {(() => {
                     const invMeta = getOrderInvoiceMeta(selectedOrder);
                     const canEditInv =
-                      isAdmin && ['APPROVED', 'BILLED', 'DISPATCHED'].includes((selectedOrder.status || '').toUpperCase());
+                      canManageInvoices && ['APPROVED', 'BILLED', 'DISPATCHED'].includes((selectedOrder.status || '').toUpperCase());
                     if (!invMeta && !canEditInv) return null;
                     return (
                       <div className="p-4 rounded-2xl bg-violet-500/5 dark:bg-violet-500/10 border border-violet-500/20 text-xs mb-5">
@@ -2977,33 +2986,37 @@ const PurchaseOrders = () => {
                   </div>
 
                   {/* Workflow Buttons right in details */}
-                  {isAdmin && (
+                  {(canApproveOrders || canRejectOrders || canManageInvoices || canDispatchOrders) && (
                     <div className="flex items-center gap-2">
                       {selectedOrder.status === 'PENDING' && (
                         <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const ord = selectedOrder;
-                              handleOpenRejectModal(ord);
-                            }}
-                            className="px-4 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 font-bold text-xs flex items-center gap-1.5 border border-rose-500/20 cursor-pointer"
-                          >
-                            <FiX />
-                            <span>Reject PO</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleApproveOrder(selectedOrder)}
-                            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/20 cursor-pointer"
-                          >
-                            <FiCheck />
-                            <span>Approve PO</span>
-                          </button>
+                          {canRejectOrders && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const ord = selectedOrder;
+                                handleOpenRejectModal(ord);
+                              }}
+                              className="px-4 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 font-bold text-xs flex items-center gap-1.5 border border-rose-500/20 cursor-pointer"
+                            >
+                              <FiX />
+                              <span>Reject PO</span>
+                            </button>
+                          )}
+                          {canApproveOrders && (
+                            <button
+                              type="button"
+                              onClick={() => handleApproveOrder(selectedOrder)}
+                              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/20 cursor-pointer"
+                            >
+                              <FiCheck />
+                              <span>Approve PO</span>
+                            </button>
+                          )}
                         </>
                       )}
 
-                      {['APPROVED', 'BILLED', 'DISPATCHED'].includes((selectedOrder.status || '').toUpperCase()) && (
+                      {canManageInvoices && ['APPROVED', 'BILLED', 'DISPATCHED'].includes((selectedOrder.status || '').toUpperCase()) && (
                         <button
                           type="button"
                           onClick={() => setInvoiceModalOrder(selectedOrder)}
@@ -3014,7 +3027,7 @@ const PurchaseOrders = () => {
                         </button>
                       )}
 
-                      {(selectedOrder.status === 'APPROVED' || selectedOrder.status === 'BILLED') && (
+                      {canDispatchOrders && (selectedOrder.status === 'APPROVED' || selectedOrder.status === 'BILLED') && (
                         <button
                           type="button"
                           onClick={() => {
@@ -3530,12 +3543,16 @@ const PurchaseOrders = () => {
             setSelectedOrderIds(new Set());
           }}
           quickSelectors={[
-            ...(isAdmin
+            ...(canApproveOrders || canRejectOrders
               ? [
                   {
                     label: `Select Pending (${stats.pending})`,
                     onClick: selectAllPendingOrders
-                  },
+                  }
+                ]
+              : []),
+            ...(canDispatchOrders
+              ? [
                   {
                     label: `Select Approved (${stats.approved})`,
                     onClick: selectAllApprovedOrders
@@ -3548,7 +3565,7 @@ const PurchaseOrders = () => {
             }
           ]}
           actions={[
-            ...(isAdmin
+            ...(canApproveOrders
               ? [
                   {
                     label: 'Approve Selected',
@@ -3559,7 +3576,11 @@ const PurchaseOrders = () => {
                       setBulkApproveRemarks('');
                       setBulkActionModal('approve');
                     }
-                  },
+                  }
+                ]
+              : []),
+            ...(canDispatchOrders
+              ? [
                   {
                     label: 'Dispatch Selected',
                     icon: FiTruck,
@@ -3568,7 +3589,11 @@ const PurchaseOrders = () => {
                       if (selectedOrderIds.size === 0) return;
                       setBulkActionModal('dispatch');
                     }
-                  },
+                  }
+                ]
+              : []),
+            ...(canRejectOrders
+              ? [
                   {
                     label: 'Reject Selected',
                     icon: FiXCircle,

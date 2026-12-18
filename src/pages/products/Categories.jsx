@@ -47,8 +47,8 @@ const sortCategoriesByOrder = (list) => {
 };
 
 const Categories = () => {
-  const { user } = useAuth() || {};
-  const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin';
+  const { user, hasPermission } = useAuth() || {};
+  const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin' || Boolean(hasPermission?.('MANAGE_CATEGORIES'));
   const [categories, setCategories] = useState([]);
   const [paginationMeta, setPaginationMeta] = useState(null);
   const [categoryCounts, setCategoryCounts] = useState({});

@@ -605,6 +605,60 @@ export const updateUserStatusApi = async (id, isActive) => {
   }
 };
 
+export const getPermissionsCatalogApi = async () => {
+  try {
+    return await api.get('/v1/users/permissions-catalog');
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/users/permissions-catalog');
+    }
+    throw err;
+  }
+};
+
+export const updateUserPermissionsApi = async (id, permissions = []) => {
+  const payload = { permissions };
+  try {
+    return await api.patch(`/v1/users/${id}/permissions`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch(`/users/${id}/permissions`, payload);
+    }
+    throw err;
+  }
+};
+
+export const forceLogoutUserApi = async (id, payload = {}) => {
+  const body = {
+    reason: payload.reason || 'Session reset by Administrator',
+    clearPushTokens: payload.clearPushTokens !== undefined ? Boolean(payload.clearPushTokens) : true
+  };
+  try {
+    return await api.post(`/v1/users/${id}/force-logout`, body);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/users/${id}/force-logout`, body);
+    }
+    throw err;
+  }
+};
+
+export const forceLogoutAllUsersApi = async (payload = {}) => {
+  const body = {
+    role: payload.role || 'ALL',
+    reason: payload.reason || 'Mandatory security sign-out',
+    clearPushTokens: payload.clearPushTokens !== undefined ? Boolean(payload.clearPushTokens) : true
+  };
+  try {
+    return await api.post('/v1/users/force-logout-all', body);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/users/force-logout-all', body);
+    }
+    throw err;
+  }
+};
+
 export const getCategoryApi = async (params = {}) => {
   return fetchAllPages('/v1/categories', '/categories', params);
 };
@@ -1016,6 +1070,73 @@ export const registerDeviceTokenApi = async (tokenData) => {
   } catch (err) {
     if (err.response?.status === 404) {
       return await api.post('/notifications/device-token', tokenData);
+    }
+    throw err;
+  }
+};
+
+export const updateDeviceStatusApi = async (statusData) => {
+  try {
+    return await api.post('/v1/notifications/device-status', statusData);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/notifications/device-status', statusData);
+    }
+    throw err;
+  }
+};
+
+export const getAdminDevicesStatusApi = async (params = {}) => {
+  try {
+    return await api.get('/v1/notifications/admin/devices-status', { params });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/notifications/admin/devices-status', { params });
+    }
+    throw err;
+  }
+};
+
+export const broadcastNotificationApi = async (payload) => {
+  try {
+    return await api.post('/v1/notifications/broadcast', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/notifications/broadcast', payload);
+    }
+    throw err;
+  }
+};
+
+// App Configuration & Maintenance APIs
+export const getAppConfigApi = async () => {
+  try {
+    return await api.get('/v1/app-config');
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/app-config');
+    }
+    throw err;
+  }
+};
+
+export const getAdminAppConfigApi = async () => {
+  try {
+    return await api.get('/v1/app-config/admin');
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/app-config/admin');
+    }
+    throw err;
+  }
+};
+
+export const updateAdminAppConfigApi = async (payload) => {
+  try {
+    return await api.put('/v1/app-config/admin', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.put('/app-config/admin', payload);
     }
     throw err;
   }

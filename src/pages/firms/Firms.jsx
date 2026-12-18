@@ -33,6 +33,7 @@ import {
 } from '@/api/axios';
 import BulkFirmUploadModal from './BulkFirmUploadModal';
 import { useConfirm } from '@/context/ConfirmationContext';
+import { useAuth } from '@/context/AuthContext';
 import { formatEntityCode, formatPhone, formatGSTIN, formatPincode } from '@/utils/formatters';
 import { validateEntityCode, validatePhone, validateEmail, validateGSTIN, validatePincode } from '@/utils/validators';
 
@@ -69,6 +70,10 @@ const INITIAL_FORM_STATE = {
 };
 
 const Firms = () => {
+  const { user, hasPermission } = useAuth();
+  const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin';
+  const canManageFirms = isAdmin || Boolean(hasPermission?.('MANAGE_FIRMS'));
+  const canReviewFirms = isAdmin || Boolean(hasPermission?.('REVIEW_FIRMS'));
   const navigate = useNavigate();
   const { confirm: confirmDialog } = useConfirm() || {};
   const [firms, setFirms] = useState([]);
@@ -1470,95 +1475,103 @@ const Firms = () => {
         <div className="flex flex-col lg:flex-row gap-2.5 items-stretch lg:items-center justify-between">
           {/* Left: Action Controls */}
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => {
-                setCreateFormError('');
-                setCreateFormData(INITIAL_FORM_STATE);
-                setIsCreateModalOpen(true);
-              }}
-              className="flex items-center gap-2 px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-full text-xs font-bold transition-all shadow-md shadow-blue-500/20 cursor-pointer shrink-0 active:scale-95"
-            >
-              <FiPlus className="w-3.5 h-3.5" />
-              <span>Add Firm</span>
-            </button>
-
-            {/* Bulk Actions Dropdown */}
-            <div className="relative shrink-0" ref={bulkMenuRef}>
+            {canManageFirms && (
               <button
                 type="button"
-                onClick={() => setIsBulkMenuOpen((prev) => !prev)}
-                className={`flex items-center gap-2 px-3.5 py-2 border text-xs font-bold rounded-full transition-all shadow-md cursor-pointer active:scale-95 ${
-                  isBulkMode || isBulkMenuOpen
-                    ? 'bg-blue-600 border-blue-600 text-white shadow-blue-500/20'
-                    : 'bg-white dark:bg-slate-800/90 border-slate-200/80 dark:border-white/10 hover:border-blue-500/40 text-slate-700 dark:text-slate-200'
-                }`}
+                onClick={() => {
+                  setCreateFormError('');
+                  setCreateFormData(INITIAL_FORM_STATE);
+                  setIsCreateModalOpen(true);
+                }}
+                className="flex items-center gap-2 px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-full text-xs font-bold transition-all shadow-md shadow-blue-500/20 cursor-pointer shrink-0 active:scale-95"
               >
-                <FiLayers className={`text-sm ${isBulkMode || isBulkMenuOpen ? 'text-white' : 'text-blue-500'}`} />
-                <span>Bulk Actions</span>
-                {selectedFirmIds.length > 0 && (
-                  <span className="px-1.5 py-0.5 bg-blue-700 text-white text-[10px] rounded-full font-bold leading-none">
-                    {selectedFirmIds.length}
-                  </span>
-                )}
-                <FiChevronDown className={`text-xs transition-transform duration-200 ${isBulkMenuOpen ? 'rotate-180' : ''}`} />
+                <FiPlus className="w-3.5 h-3.5" />
+                <span>Add Firm</span>
               </button>
+            )}
 
-              {isBulkMenuOpen && (
-                <div className="absolute left-0 mt-2 w-56 rounded-2xl bg-white/40 dark:bg-slate-900/25 backdrop-blur-md border border-slate-200/90 dark:border-white/10 shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsBulkMode((prev) => !prev);
-                      if (isBulkMode) setSelectedFirmIds([]);
-                      setIsBulkMenuOpen(false);
-                    }}
-                    className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <FiLayers className="text-sm text-blue-500 shrink-0" />
-                      <span>{isBulkMode ? 'Exit Bulk Mode' : 'Bulk Operations'}</span>
+            {/* Bulk Actions Dropdown */}
+            {(canManageFirms || canReviewFirms) && (
+              <div className="relative shrink-0" ref={bulkMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setIsBulkMenuOpen((prev) => !prev)}
+                  className={`flex items-center gap-2 px-3.5 py-2 border text-xs font-bold rounded-full transition-all shadow-md cursor-pointer active:scale-95 ${
+                    isBulkMode || isBulkMenuOpen
+                      ? 'bg-blue-600 border-blue-600 text-white shadow-blue-500/20'
+                      : 'bg-white dark:bg-slate-800/90 border-slate-200/80 dark:border-white/10 hover:border-blue-500/40 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <FiLayers className={`text-sm ${isBulkMode || isBulkMenuOpen ? 'text-white' : 'text-blue-500'}`} />
+                  <span>Bulk Actions</span>
+                  {selectedFirmIds.length > 0 && (
+                    <span className="px-1.5 py-0.5 bg-blue-700 text-white text-[10px] rounded-full font-bold leading-none">
+                      {selectedFirmIds.length}
                     </span>
-                    {isBulkMode && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-600 dark:text-blue-400 text-[10px] font-bold">
-                        Active
+                  )}
+                  <FiChevronDown className={`text-xs transition-transform duration-200 ${isBulkMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {isBulkMenuOpen && (
+                  <div className="absolute left-0 mt-2 w-56 rounded-2xl bg-white/40 dark:bg-slate-900/25 backdrop-blur-md border border-slate-200/90 dark:border-white/10 shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsBulkMode((prev) => !prev);
+                        if (isBulkMode) setSelectedFirmIds([]);
+                        setIsBulkMenuOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <FiLayers className="text-sm text-blue-500 shrink-0" />
+                        <span>{isBulkMode ? 'Exit Bulk Mode' : 'Bulk Operations'}</span>
                       </span>
+                      {isBulkMode && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-600 dark:text-blue-400 text-[10px] font-bold">
+                          Active
+                        </span>
+                      )}
+                    </button>
+
+                    {canManageFirms && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsBulkMenuOpen(false);
+                            setIsBulkUploadModalOpen(true);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                        >
+                          <FiUploadCloud className="text-sm text-indigo-500 shrink-0" />
+                          <span>Bulk Upload</span>
+                        </button>
+
+                        <div className="my-1 border-t border-slate-200/70 dark:border-white/10" />
+
+                        <button
+                          type="button"
+                          disabled={downloadingTemplate}
+                          onClick={() => {
+                            setIsBulkMenuOpen(false);
+                            handleDownloadBulkTemplate();
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                        >
+                          {downloadingTemplate ? (
+                            <FiLoader className="text-sm text-emerald-500 animate-spin shrink-0" />
+                          ) : (
+                            <FiDownload className="text-sm text-emerald-500 shrink-0" />
+                          )}
+                          <span>{downloadingTemplate ? 'Downloading...' : 'Bulk Template'}</span>
+                        </button>
+                      </>
                     )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsBulkMenuOpen(false);
-                      setIsBulkUploadModalOpen(true);
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer"
-                  >
-                    <FiUploadCloud className="text-sm text-indigo-500 shrink-0" />
-                    <span>Bulk Upload</span>
-                  </button>
-
-                  <div className="my-1 border-t border-slate-200/70 dark:border-white/10" />
-
-                  <button
-                    type="button"
-                    disabled={downloadingTemplate}
-                    onClick={() => {
-                      setIsBulkMenuOpen(false);
-                      handleDownloadBulkTemplate();
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                  >
-                    {downloadingTemplate ? (
-                      <FiLoader className="text-sm text-emerald-500 animate-spin shrink-0" />
-                    ) : (
-                      <FiDownload className="text-sm text-emerald-500 shrink-0" />
-                    )}
-                    <span>{downloadingTemplate ? 'Downloading...' : 'Bulk Template'}</span>
-                  </button>
-                </div>
-              )}
-            </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Right: Status Segmented Tabs + Filter Toggle + Reset */}
@@ -2213,19 +2226,21 @@ const Firms = () => {
                               </button>
 
                               {/* Delete Firm (DELETE /firms/{id}) */}
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteFirm(firm)}
-                                disabled={actionLoadingId === firm._id}
-                                className="inline-flex items-center gap-1.5 px-1.5 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/60 dark:border-rose-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98]"
-                                title="Delete firm"
-                              >
-                                {actionLoadingId === firm._id ? (
-                                  <FiLoader className="text-base animate-spin text-rose-500" />
-                                ) : (
-                                  <FiTrash2 className="text-base" />
-                                )}
-                              </button>
+                              {canManageFirms && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteFirm(firm)}
+                                  disabled={actionLoadingId === firm._id}
+                                  className="inline-flex items-center gap-1.5 px-1.5 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/60 dark:border-rose-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98]"
+                                  title="Delete firm"
+                                >
+                                  {actionLoadingId === firm._id ? (
+                                    <FiLoader className="text-base animate-spin text-rose-500" />
+                                  ) : (
+                                    <FiTrash2 className="text-base" />
+                                  )}
+                                </button>
+                              )}
                             </div>
                           </td>
                         )}
@@ -2708,19 +2723,21 @@ const Firms = () => {
                         <FiEye className="text-[11px]" />
                         <span>Overview & Details</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleOpenDrawer(selectedFirm, 'edit');
-                        }}
-                        className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${drawerMode === 'edit'
-                            ? 'bg-white text-blue-700 shadow-xs'
-                            : 'text-white/80 hover:text-white hover:bg-white/10'
-                          }`}
-                      >
-                        <FiEdit2 className="text-[11px]" />
-                        <span>Edit Firm</span>
-                      </button>
+                      {canManageFirms && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleOpenDrawer(selectedFirm, 'edit');
+                          }}
+                          className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${drawerMode === 'edit'
+                              ? 'bg-white text-blue-700 shadow-xs'
+                              : 'text-white/80 hover:text-white hover:bg-white/10'
+                            }`}
+                        >
+                          <FiEdit2 className="text-[11px]" />
+                          <span>Edit Firm</span>
+                        </button>
+                      )}
                     </div>
 
                     {/* Stepper Navigation */}
@@ -3639,25 +3656,31 @@ const Firms = () => {
                 <div className="p-4 sm:p-5 border-t border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-slate-950/80 backdrop-blur-md flex items-center justify-between gap-3 shrink-0">
                   {drawerMode === 'details' ? (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteFirm(selectedFirm)}
-                        disabled={actionLoadingId === selectedFirm._id}
-                        className="flex items-center gap-1.5 px-3.5 py-2 text-rose-600 dark:text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
-                      >
-                        <FiTrash2 className="text-sm" />
-                        <span>Delete Firm</span>
-                      </button>
-
-                      <div className="flex items-center gap-2">
+                      {canManageFirms ? (
                         <button
                           type="button"
-                          onClick={() => handleOpenDrawer(selectedFirm, 'edit')}
-                          className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-600/20 cursor-pointer active:scale-95"
+                          onClick={() => handleDeleteFirm(selectedFirm)}
+                          disabled={actionLoadingId === selectedFirm._id}
+                          className="flex items-center gap-1.5 px-3.5 py-2 text-rose-600 dark:text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
                         >
-                          <FiEdit2 className="text-sm" />
-                          <span>Edit Firm</span>
+                          <FiTrash2 className="text-sm" />
+                          <span>Delete Firm</span>
                         </button>
+                      ) : (
+                        <div />
+                      )}
+
+                      <div className="flex items-center gap-2">
+                        {canManageFirms && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenDrawer(selectedFirm, 'edit')}
+                            className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-600/20 cursor-pointer active:scale-95"
+                          >
+                            <FiEdit2 className="text-sm" />
+                            <span>Edit Firm</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={handleCloseDrawer}
@@ -3714,51 +3737,59 @@ const Firms = () => {
             setSelectedFirmIds([]);
           }}
           actions={[
-            {
-              id: 'bulk-review',
-              label: 'Bulk Review',
-              icon: FiCheckCircle,
-              variant: 'success',
-              disabled: selectedFirmIds.length === 0,
-              onClick: () => {
-                setBulkReviewError('');
-                setBulkReviewForm({
-                  approvalStatus: 'APPROVED',
-                  rejectionReason: '',
-                  creditDays: 30,
-                  creditLimit: 500000,
-                  cashDiscount: 2
-                });
-                setIsBulkReviewModalOpen(true);
-              }
-            },
-            {
-              id: 'activate',
-              label: 'Activate',
-              icon: FiUserCheck,
-              variant: 'primary',
-              disabled: selectedFirmIds.length === 0,
-              onClick: () => handleBulkStatusChange(true)
-            },
-            {
-              id: 'deactivate',
-              label: 'Deactivate',
-              icon: FiUserX,
-              variant: 'danger',
-              disabled: selectedFirmIds.length === 0,
-              onClick: () => handleBulkStatusChange(false)
-            },
-            {
-              id: 'reassign-company',
-              label: 'Reassign Company',
-              icon: FiBriefcase,
-              variant: 'warning',
-              disabled: selectedFirmIds.length === 0,
-              onClick: () => {
-                setBulkTargetCompanyId(allCompanyOptions[0]?.id || '');
-                setIsBulkCompanyModalOpen(true);
-              }
-            },
+            ...(canReviewFirms
+              ? [
+                  {
+                    id: 'bulk-review',
+                    label: 'Bulk Review',
+                    icon: FiCheckCircle,
+                    variant: 'success',
+                    disabled: selectedFirmIds.length === 0,
+                    onClick: () => {
+                      setBulkReviewError('');
+                      setBulkReviewForm({
+                        approvalStatus: 'APPROVED',
+                        rejectionReason: '',
+                        creditDays: 30,
+                        creditLimit: 500000,
+                        cashDiscount: 2
+                      });
+                      setIsBulkReviewModalOpen(true);
+                    }
+                  }
+                ]
+              : []),
+            ...(canManageFirms
+              ? [
+                  {
+                    id: 'activate',
+                    label: 'Activate',
+                    icon: FiUserCheck,
+                    variant: 'primary',
+                    disabled: selectedFirmIds.length === 0,
+                    onClick: () => handleBulkStatusChange(true)
+                  },
+                  {
+                    id: 'deactivate',
+                    label: 'Deactivate',
+                    icon: FiUserX,
+                    variant: 'danger',
+                    disabled: selectedFirmIds.length === 0,
+                    onClick: () => handleBulkStatusChange(false)
+                  },
+                  {
+                    id: 'reassign-company',
+                    label: 'Reassign Company',
+                    icon: FiBriefcase,
+                    variant: 'warning',
+                    disabled: selectedFirmIds.length === 0,
+                    onClick: () => {
+                      setBulkTargetCompanyId(allCompanyOptions[0]?.id || '');
+                      setIsBulkCompanyModalOpen(true);
+                    }
+                  }
+                ]
+              : []),
             {
               id: 'export',
               label: 'Export Excel',

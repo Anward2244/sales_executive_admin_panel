@@ -132,6 +132,11 @@ const STATUS_CONFIGS = {
     colorClass: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20',
     dotClass: 'bg-emerald-500'
   },
+  PROCUREMENT_TEAM: {
+    label: 'Procurement Team',
+    colorClass: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-500/20',
+    dotClass: 'bg-cyan-500'
+  },
   WAREHOUSE: {
     label: 'Warehouse',
     colorClass: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20',

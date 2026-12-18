@@ -1,13 +1,23 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import * as XLSX from 'xlsx';
-import { getUsersApi, getUserByIdApi, createUserApi, updateUserStatusApi, updateUserApi } from '@/api/axios';
+import {
+  getUsersApi,
+  getUserByIdApi,
+  createUserApi,
+  updateUserStatusApi,
+  updateUserApi,
+  getPermissionsCatalogApi,
+  forceLogoutUserApi,
+  forceLogoutAllUsersApi
+} from '@/api/axios';
+import UserPermissionsEditor from '@/components/users/UserPermissionsEditor';
 import {
   FiPlus, FiCheck, FiLoader, FiAlertCircle,
   FiSearch, FiUser, FiUserPlus, FiRefreshCcw, FiX,
   FiChevronDown, FiCopy, FiCalendar, FiClock, FiPhone,
   FiMail, FiEye, FiEyeOff, FiExternalLink, FiHash, FiBriefcase,
   FiLayers, FiUserCheck, FiUserX, FiShield, FiDownload, FiCheckCircle, FiXCircle,
-  FiEdit2, FiEdit3, FiPower, FiMapPin, FiChevronLeft, FiChevronRight, FiImage, FiTag, FiUsers
+  FiEdit2, FiEdit3, FiPower, FiMapPin, FiChevronLeft, FiChevronRight, FiImage, FiTag, FiUsers, FiLogOut
 } from 'react-icons/fi';
 import { useOutletContext, useNavigate, useSearchParams, useParams } from 'react-router-dom';
 import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '@/utils/dateUtils';
@@ -57,6 +67,8 @@ const getRoleBadgeClass = (role) => {
     case 'BILLING_TEAM':
     case 'BILLING':
       return 'bg-emerald-500/60 dark:bg-emerald-500/10 text-white dark:text-emerald-600 border-emerald-500/20';
+    case 'PROCUREMENT_TEAM':
+      return 'bg-cyan-500/60 dark:bg-cyan-500/10 text-white dark:text-cyan-600 border-cyan-500/20';
     default:
       return 'bg-slate-500/60 dark:bg-slate-500/10 text-white dark:text-slate-600 border-slate-500/20';
   }
@@ -421,7 +433,9 @@ const UsersList = () => {
   const [drawerUser, setDrawerUser] = useState(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isDrawerClosing, setIsDrawerClosing] = useState(false);
-  const [drawerTab, setDrawerTab] = useState('overview'); // 'overview' | 'edit'
+  const [drawerTab, setDrawerTab] = useState('overview'); // 'overview' | 'edit' | 'permissions'
+  const [permissionsCatalog, setPermissionsCatalog] = useState({ permissions: [], roleDefaults: {} });
+  const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerSaving, setDrawerSaving] = useState(false);
   const [drawerSaveError, setDrawerSaveError] = useState('');
@@ -437,6 +451,29 @@ const UsersList = () => {
     emergencyContact: '',
     isActive: true
   });
+
+  // Fetch permissions catalog once on mount for the drawer Permissions tab
+  useEffect(() => {
+    let isMounted = true;
+    getPermissionsCatalogApi()
+      .then((res) => {
+        if (!isMounted) return;
+        const cat = res?.data?.data || res?.data || {};
+        setPermissionsCatalog({
+          permissions: Array.isArray(cat.permissions) ? cat.permissions : [],
+          roleDefaults: cat.roleDefaults && typeof cat.roleDefaults === 'object' ? cat.roleDefaults : {}
+        });
+      })
+      .catch((err) => {
+        console.warn('Could not load permissions catalog:', err);
+      })
+      .finally(() => {
+        if (isMounted) setLoadingCatalog(false);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Open User Drawer handler
   const handleOpenUserDrawer = async (user, targetTab = 'overview') => {
@@ -787,6 +824,145 @@ const UsersList = () => {
   });
   const abortBatchRef = useRef(false);
 
+  // Force Logout State (Single User, Bulk Selected Users, or Force Logout All by Role)
+  const [forceLogoutModal, setForceLogoutModal] = useState({
+    isOpen: false,
+    mode: 'single', // 'single' | 'all' | 'bulk'
+    targetUser: null,
+    role: 'ALL',
+    reason: 'Session reset by Administrator',
+    clearPushTokens: true
+  });
+  const [forceLogoutSubmitting, setForceLogoutSubmitting] = useState(false);
+  const [forceLogoutError, setForceLogoutError] = useState('');
+
+  useEffect(() => {
+    if (!forceLogoutModal.isOpen) return;
+    const handleEsc = (e) => {
+      if (e.key === 'Escape' && !forceLogoutSubmitting) {
+        setForceLogoutModal((prev) => ({ ...prev, isOpen: false }));
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [forceLogoutModal.isOpen, forceLogoutSubmitting]);
+
+  const forceLogoutRoleOptions = useMemo(() => {
+    const knownRoles = Array.from(
+      new Set([
+        'ADMIN',
+        'BILLING_TEAM',
+        'PROCUREMENT_TEAM',
+        'SALES_EXECUTIVE',
+        ...users.map((u) => u.role).filter(Boolean).map((r) => String(r).toUpperCase())
+      ])
+    );
+    return [
+      { value: 'ALL', label: 'All Roles (Everyone)' },
+      ...knownRoles.map((r) => ({ value: r, label: formatRoleName(r) }))
+    ];
+  }, [users]);
+
+  const handleOpenForceLogoutUser = (targetUser) => {
+    if (!targetUser?._id) return;
+    setForceLogoutError('');
+    setForceLogoutModal({
+      isOpen: true,
+      mode: 'single',
+      targetUser,
+      role: 'ALL',
+      reason: 'Session reset by Administrator',
+      clearPushTokens: true
+    });
+  };
+
+  const handleOpenForceLogoutAll = () => {
+    setForceLogoutError('');
+    setForceLogoutModal({
+      isOpen: true,
+      mode: 'all',
+      targetUser: null,
+      role: selectedRole ? String(selectedRole).toUpperCase() : 'ALL',
+      reason: 'Mandatory security sign-out',
+      clearPushTokens: true
+    });
+  };
+
+  const handleOpenBulkForceLogout = () => {
+    if (selectedUserIds.size === 0) return;
+    setForceLogoutError('');
+    setForceLogoutModal({
+      isOpen: true,
+      mode: 'bulk',
+      targetUser: null,
+      role: 'ALL',
+      reason: 'Session reset by Administrator',
+      clearPushTokens: true
+    });
+  };
+
+  const handleSubmitForceLogout = async (e) => {
+    e.preventDefault();
+    const trimmedReason = forceLogoutModal.reason.trim();
+    if (!trimmedReason) {
+      setForceLogoutError('Please provide a reason for forcing logout.');
+      return;
+    }
+
+    setForceLogoutError('');
+
+    if (forceLogoutModal.mode === 'bulk') {
+      const selectedUsers = users.filter((u) => selectedUserIds.has(u._id));
+      if (selectedUsers.length === 0) return;
+      const clearPushTokens = Boolean(forceLogoutModal.clearPushTokens);
+      setForceLogoutModal((prev) => ({ ...prev, isOpen: false }));
+      await runBatchTask({
+        taskTitle: `Force Logout ${selectedUsers.length} Selected User(s)`,
+        items: selectedUsers,
+        processItemFn: async (userItem) => {
+          await forceLogoutUserApi(userItem._id, {
+            reason: trimmedReason,
+            clearPushTokens
+          });
+        }
+      });
+      return;
+    }
+
+    setForceLogoutSubmitting(true);
+    try {
+      if (forceLogoutModal.mode === 'all') {
+        const res = await forceLogoutAllUsersApi({
+          role: forceLogoutModal.role || 'ALL',
+          reason: trimmedReason,
+          clearPushTokens: Boolean(forceLogoutModal.clearPushTokens)
+        });
+        const targetLabel =
+          forceLogoutModal.role === 'ALL'
+            ? 'all users'
+            : `${formatRoleName(forceLogoutModal.role)} users`;
+        toast.success(res.data?.message || `Force logout triggered for ${targetLabel}.`);
+      } else if (forceLogoutModal.targetUser?._id) {
+        const target = forceLogoutModal.targetUser;
+        const res = await forceLogoutUserApi(target._id, {
+          reason: trimmedReason,
+          clearPushTokens: Boolean(forceLogoutModal.clearPushTokens)
+        });
+        toast.success(
+          res.data?.message || `Force logged out "${getUserFullName(target)}" successfully.`
+        );
+      }
+      setForceLogoutModal((prev) => ({ ...prev, isOpen: false }));
+    } catch (err) {
+      console.error('Force logout error:', err);
+      const errMsg = err.response?.data?.message || err.message || 'Failed to force logout.';
+      setForceLogoutError(errMsg);
+      toast.error(errMsg);
+    } finally {
+      setForceLogoutSubmitting(false);
+    }
+  };
+
   const toggleSelectUser = (id) => {
     setSelectedUserIds((prev) => {
       const next = new Set(prev);
@@ -1050,6 +1226,15 @@ const UsersList = () => {
             <div className="flex lg:hidden items-center gap-1.5 shrink-0">
               <button
                 type="button"
+                onClick={handleOpenForceLogoutAll}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all border cursor-pointer shrink-0 shadow-xs bg-rose-50 dark:bg-rose-500/10 border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-500/20"
+                title="Force Logout All Users"
+              >
+                <FiLogOut className="text-sm" />
+                <span className="hidden xs:inline">Logout All</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   setIsBulkMode((prev) => !prev);
                   if (isBulkMode) setSelectedUserIds(new Set());
@@ -1136,6 +1321,28 @@ const UsersList = () => {
                     {selectedUserIds.size}
                   </span>
                 )}
+              </button>
+
+              {/* Desktop-only Permissions Matrix shortcut */}
+              <button
+                type="button"
+                onClick={() => navigate('/users/permissions')}
+                className="hidden lg:flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs shadow-md font-bold transition-all border cursor-pointer shrink-0 bg-white dark:bg-white/5 border-slate-200/80 dark:border-white/10 text-indigo-600 dark:text-indigo-400 hover:border-indigo-500/40"
+                title="Open User Permissions Manager"
+              >
+                <FiShield className="text-sm" />
+                <span>Permissions</span>
+              </button>
+
+              {/* Desktop-only Force Logout All button */}
+              <button
+                type="button"
+                onClick={handleOpenForceLogoutAll}
+                className="hidden lg:flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs shadow-md font-bold transition-all border cursor-pointer shrink-0 bg-rose-50 dark:bg-rose-500/10 border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-500/20"
+                title="Force Logout All Users (or by Role)"
+              >
+                <FiLogOut className="text-sm" />
+                <span>Force Logout All</span>
               </button>
 
               {/* Desktop-only Add User button */}
@@ -1555,15 +1762,33 @@ const UsersList = () => {
                           {/* Sticky Action Column Cell */}
                           {isColVisible('actions') && (
                             <td className={`p-4 text-center ${densityStyles.td}`}>
-                              <div className="flex items-center justify-center">
+                              <div className="flex items-center justify-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => handleOpenUserDrawer(user)}
+                                  onClick={() => handleOpenUserDrawer(user, 'overview')}
                                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white dark:text-blue-400 bg-blue-500/75 dark:bg-blue-500/10 hover:bg-blue-600 dark:hover:bg-blue-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98]"
                                   title="View Details"
                                 >
                                   <FiEye size={13} />
-                                  <span>View</span>
+                                  {/* <span>View</span> */}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenUserDrawer(user, 'permissions')}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20 border border-indigo-400/80 dark:border-indigo-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98]"
+                                  title="Manage User Permissions"
+                                >
+                                  <FiShield size={12} />
+                                  {/* <span>Perms</span> */}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenForceLogoutUser(user)}
+                                  className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-400/60 dark:border-rose-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98]"
+                                  title="Force Logout User (Invalidate Active Session)"
+                                >
+                                  <FiLogOut size={12} />
+                                  {/* <span className="hidden xl:inline">Logout</span> */}
                                 </button>
                               </div>
                             </td>
@@ -1770,6 +1995,7 @@ const UsersList = () => {
                         options={[
                           { value: 'SALES_EXECUTIVE', label: 'Sales Executive' },
                           { value: 'BILLING_TEAM', label: 'Billing Team' },
+                          { value: 'PROCUREMENT_TEAM', label: 'Procurement Team' },
                           { value: 'ADMIN', label: 'Admin' }
                         ]}
                         statusColor="!p-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-black/20 text-slate-900 dark:text-white text-xs font-medium"
@@ -1936,6 +2162,16 @@ const UsersList = () => {
                       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                         <button
                           type="button"
+                          onClick={() => handleOpenForceLogoutUser(drawerUser)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 border-amber-400/30"
+                          title="Force Logout User"
+                        >
+                          <FiLogOut size={12} />
+                          <span className="hidden sm:inline">Force Logout</span>
+                        </button>
+
+                        <button
+                          type="button"
                           disabled={actionLoadingId === drawerUser._id}
                           onClick={handleToggleDrawerUserStatus}
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer disabled:opacity-50 ${
@@ -1993,6 +2229,21 @@ const UsersList = () => {
                           <FiEdit2 className="text-[11px]" />
                           <span>Edit Profile</span>
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDrawerTab('permissions');
+                            setDrawerSaveError('');
+                          }}
+                          className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                            drawerTab === 'permissions'
+                              ? 'bg-white text-blue-700 shadow-xs'
+                              : 'text-white/80 hover:text-white hover:bg-white/10'
+                          }`}
+                        >
+                          <FiShield className="text-[11px]" />
+                          <span>Permissions</span>
+                        </button>
                       </div>
 
                       {/* User Stepper Navigation */}
@@ -2033,7 +2284,35 @@ const UsersList = () => {
                       </div>
                     )}
 
-                    {drawerTab === 'overview' ? (
+                    {drawerTab === 'permissions' ? (
+                      <UserPermissionsEditor
+                        user={drawerUser}
+                        catalog={permissionsCatalog}
+                        loadingCatalog={loadingCatalog}
+                        onSaved={(userId, updatedPermissions, updatedUserObj) => {
+                          setDrawerUser((prev) =>
+                            prev && prev._id === userId
+                              ? {
+                                  ...prev,
+                                  ...(updatedUserObj && typeof updatedUserObj === 'object' ? updatedUserObj : {}),
+                                  permissions: updatedPermissions
+                                }
+                              : prev
+                          );
+                          setUsers((prev) =>
+                            prev.map((u) =>
+                              u._id === userId
+                                ? {
+                                    ...u,
+                                    ...(updatedUserObj && typeof updatedUserObj === 'object' ? updatedUserObj : {}),
+                                    permissions: updatedPermissions
+                                  }
+                                : u
+                            )
+                          );
+                        }}
+                      />
+                    ) : drawerTab === 'overview' ? (
                       <>
                         {/* Hero Info Card */}
                         <div className="bg-slate-50/80 dark:bg-white/[0.03] p-5 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-4">
@@ -2333,6 +2612,7 @@ const UsersList = () => {
                                   { value: 'ADMIN', label: 'Admin' },
                                   { value: 'WAREHOUSE', label: 'Warehouse' },
                                   { value: 'BILLING_TEAM', label: 'Billing Team' },
+                                  { value: 'PROCUREMENT_TEAM', label: 'Procurement Team' },
                                   { value: 'BILLING', label: 'Billing' }
                                 ]}
                                 statusColor="!px-3 !py-2 !bg-white dark:!bg-slate-800 border border-slate-200 dark:border-white/10 rounded-xl text-xs text-slate-900 dark:text-white font-medium"
@@ -2462,7 +2742,7 @@ const UsersList = () => {
           )}
 
         {/* Floating Bulk Action Bar */}
-        {isBulkMode && !batchProgress.isOpen && !bulkRoleModalOpen && !isDrawerOpen && (
+        {isBulkMode && !batchProgress.isOpen && !bulkRoleModalOpen && !forceLogoutModal.isOpen && !isDrawerOpen && (
           <BulkActionBar
             selectedCount={selectedUserIds.size}
             totalCount={sortedUsers.length}
@@ -2514,6 +2794,14 @@ const UsersList = () => {
                   setBulkSelectedRole('SALES_EXECUTIVE');
                   setBulkRoleModalOpen(true);
                 }
+              },
+              {
+                id: 'force-logout',
+                label: 'Force Logout',
+                icon: FiLogOut,
+                variant: 'danger',
+                disabled: selectedUserIds.size === 0,
+                onClick: handleOpenBulkForceLogout
               },
               {
                 id: 'export',
@@ -2572,6 +2860,7 @@ const UsersList = () => {
                         { value: 'ADMIN', label: 'Admin' },
                         { value: 'WAREHOUSE', label: 'Warehouse' },
                         { value: 'BILLING_TEAM', label: 'Billing Team' },
+                        { value: 'PROCUREMENT_TEAM', label: 'Procurement Team' },
                         { value: 'BILLING', label: 'Billing' }
                       ]}
                       statusColor="!px-3.5 !py-2.5 !bg-slate-50 dark:!bg-slate-800/80 border border-slate-200 dark:border-white/10 rounded-xl text-xs font-semibold text-slate-900 dark:text-white"
@@ -2596,6 +2885,182 @@ const UsersList = () => {
                     </button>
                   </div>
                 </div>
+              </div>
+            </div>,
+            document.body
+          )}
+
+        {/* Force Logout Confirmation Modal */}
+        {forceLogoutModal.isOpen &&
+          createPortal(
+            <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 dark:bg-slate-950/60 backdrop-blur-md animate-in fade-in duration-200">
+              <div
+                className="absolute inset-0"
+                onClick={() => !forceLogoutSubmitting && setForceLogoutModal((prev) => ({ ...prev, isOpen: false }))}
+              />
+              <div className="relative z-10 bg-white/95 dark:bg-slate-950/90 rounded-3xl border border-slate-200 dark:border-white/10 shadow-2xl w-full max-w-md overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
+                {/* Modal Header */}
+                <div className="p-5 sm:p-6 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0 bg-gradient-to-r from-rose-600/85 via-red-600/75 to-rose-700/75">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 rounded-2xl bg-white/20 text-white shadow-md backdrop-blur-sm">
+                      <FiLogOut className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-base sm:text-lg font-bold text-white leading-snug">
+                        {forceLogoutModal.mode === 'all'
+                          ? 'Force Logout All Users'
+                          : forceLogoutModal.mode === 'bulk'
+                            ? `Force Logout ${selectedUserIds.size} Selected User(s)`
+                            : 'Force Logout User'}
+                      </h3>
+                      <p className="text-[11px] text-rose-100 mt-0.5">
+                        {forceLogoutModal.mode === 'all'
+                          ? 'Immediately invalidate active sessions across users or a role.'
+                          : forceLogoutModal.mode === 'bulk'
+                            ? 'Invalidate active sessions for all selected user accounts.'
+                            : `Terminate active session for ${getUserFullName(forceLogoutModal.targetUser)}.`}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={forceLogoutSubmitting}
+                    onClick={() => setForceLogoutModal((prev) => ({ ...prev, isOpen: false }))}
+                    className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <FiX className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {/* Modal Form Body */}
+                <form onSubmit={handleSubmitForceLogout} className="p-5 sm:p-6 space-y-4">
+                  {forceLogoutError && (
+                    <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl flex items-start gap-2.5 text-rose-600 dark:text-rose-400 text-xs font-medium">
+                      <FiAlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{forceLogoutError}</span>
+                    </div>
+                  )}
+
+                  {forceLogoutModal.mode === 'single' && forceLogoutModal.targetUser && (
+                    <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {getUserFullName(forceLogoutModal.targetUser)}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {forceLogoutModal.targetUser.email}
+                        </p>
+                      </div>
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border shrink-0 ${getRoleBadgeClass(forceLogoutModal.targetUser.role)}`}>
+                        {formatRoleName(forceLogoutModal.targetUser.role)}
+                      </span>
+                    </div>
+                  )}
+
+                  {forceLogoutModal.mode === 'all' && (
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider block">
+                        Target Role Scope
+                      </label>
+                      <CustomDropdown
+                        value={forceLogoutModal.role}
+                        onChange={(val) =>
+                          setForceLogoutModal((prev) => ({ ...prev, role: val || 'ALL' }))
+                        }
+                        options={forceLogoutRoleOptions}
+                        triggerLabel={
+                          forceLogoutModal.role === 'ALL'
+                            ? 'All Roles (Everyone)'
+                            : `Role: ${formatRoleName(forceLogoutModal.role)}`
+                        }
+                        className="w-full"
+                      />
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="forceLogoutReason"
+                      className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider block"
+                    >
+                      Logout Reason <span className="text-rose-500">*</span>
+                    </label>
+                    <textarea
+                      id="forceLogoutReason"
+                      rows={2}
+                      value={forceLogoutModal.reason}
+                      onChange={(e) => {
+                        setForceLogoutModal((prev) => ({ ...prev, reason: e.target.value }));
+                        if (forceLogoutError) setForceLogoutError('');
+                      }}
+                      disabled={forceLogoutSubmitting}
+                      placeholder={
+                        forceLogoutModal.mode === 'all'
+                          ? 'e.g., Mandatory security sign-out for v1.1.0 release'
+                          : 'e.g., Session reset by Administrator'
+                      }
+                      className="w-full px-3.5 py-2.5 bg-slate-100/80 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-rose-500/30 resize-none disabled:opacity-60"
+                    />
+                  </div>
+
+                  <label
+                    htmlFor="forceLogoutClearPushTokens"
+                    className="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 cursor-pointer"
+                  >
+                    <input
+                      id="forceLogoutClearPushTokens"
+                      type="checkbox"
+                      checked={Boolean(forceLogoutModal.clearPushTokens)}
+                      disabled={forceLogoutSubmitting}
+                      onChange={(e) =>
+                        setForceLogoutModal((prev) => ({
+                          ...prev,
+                          clearPushTokens: e.target.checked
+                        }))
+                      }
+                      className="mt-0.5 w-4 h-4 rounded text-rose-600 focus:ring-rose-500 accent-rose-600 cursor-pointer"
+                    />
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-slate-900 dark:text-white block">
+                        Clear Push Notification Tokens
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
+                        Remove registered mobile/web push tokens so logged-out devices stop receiving alerts.
+                      </span>
+                    </div>
+                  </label>
+
+                  <div className="pt-2 flex items-center justify-end gap-3">
+                    <button
+                      type="button"
+                      disabled={forceLogoutSubmitting}
+                      onClick={() => setForceLogoutModal((prev) => ({ ...prev, isOpen: false }))}
+                      className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 text-xs font-bold rounded-xl transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={forceLogoutSubmitting}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl transition-all shadow-lg shadow-rose-600/25 cursor-pointer disabled:opacity-50"
+                    >
+                      {forceLogoutSubmitting ? (
+                        <FiLoader className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FiLogOut className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {forceLogoutSubmitting
+                          ? 'Logging Out...'
+                          : forceLogoutModal.mode === 'all'
+                            ? 'Confirm Logout All'
+                            : forceLogoutModal.mode === 'bulk'
+                              ? `Logout ${selectedUserIds.size} User(s)`
+                              : 'Confirm Force Logout'}
+                      </span>
+                    </button>
+                  </div>
+                </form>
               </div>
             </div>,
             document.body

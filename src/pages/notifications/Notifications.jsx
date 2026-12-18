@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
   FiBell,
@@ -16,7 +17,12 @@ import {
   FiChevronLeft,
   FiChevronRight,
   FiExternalLink,
-  FiCode
+  FiCode,
+  FiSend,
+  FiUsers,
+  FiBellOff,
+  FiLayers,
+  FiLoader
 } from 'react-icons/fi';
 import {
   MdDoneAll,
@@ -26,8 +32,13 @@ import {
   getNotificationsApi,
   markNotificationAsReadApi,
   markAllNotificationsAsReadApi,
-  registerDeviceTokenApi
+  registerDeviceTokenApi,
+  updateDeviceStatusApi,
+  getAdminDevicesStatusApi,
+  broadcastNotificationApi,
+  getUsersApi
 } from '@/api/axios';
+import { useAuth } from '@/context/AuthContext';
 import PageHeader from '@/components/ui/PageHeader';
 import Card from '@/components/ui/Card';
 import CopyButton from '@/components/ui/CopyButton';
@@ -42,6 +53,11 @@ const Notifications = () => {
   const navigate = useNavigate();
   const searchInputRef = useRef(null);
   const { toast } = useToast();
+  const { user } = useAuth();
+  const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin';
+
+  // Top-level View Tab ('inbox' | 'devices')
+  const [activeView, setActiveView] = useState('inbox');
 
   // Notifications State
   const [notifications, setNotifications] = useState([]);
@@ -79,15 +95,71 @@ const Notifications = () => {
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const [showRawPayload, setShowRawPayload] = useState(false);
 
-  // Device Token Registration Modal
+  // Device Token & Status Modal
   const [isDeviceTokenModalOpen, setIsDeviceTokenModalOpen] = useState(false);
+  const [deviceModalTab, setDeviceModalTab] = useState('token'); // 'token' | 'status'
   const [deviceTokenForm, setDeviceTokenForm] = useState({
     fcmToken: '',
     deviceType: 'android'
   });
+  const [deviceStatusForm, setDeviceStatusForm] = useState(() => {
+    const browserPerm =
+      typeof window !== 'undefined' && 'Notification' in window
+        ? String(Notification.permission || 'default').toUpperCase()
+        : 'DEFAULT';
+    const mappedPerm =
+      browserPerm === 'GRANTED' ? 'GRANTED' : browserPerm === 'DENIED' ? 'DENIED' : 'DEFAULT';
+    return {
+      pushEnabled: mappedPerm === 'GRANTED',
+      permissionStatus: mappedPerm,
+      appVersion: '1.0.0',
+      buildNumber: '1',
+      deviceType: 'web',
+      deviceModel: typeof navigator !== 'undefined' ? navigator.platform || 'Web Browser' : 'Web Browser',
+      fcmToken: ''
+    };
+  });
   const [deviceTokenSubmitting, setDeviceTokenSubmitting] = useState(false);
   const [deviceTokenSuccess, setDeviceTokenSuccess] = useState(null);
   const [deviceTokenError, setDeviceTokenError] = useState(null);
+
+  // Admin Device Push Status & Versions State (GET /notifications/admin/devices-status)
+  const [devicesSummary, setDevicesSummary] = useState(null);
+  const [deviceUsers, setDeviceUsers] = useState([]);
+  const [devicesMeta, setDevicesMeta] = useState({
+    total: 0,
+    page: 1,
+    limit: 20,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPrevPage: false
+  });
+  const [devicesPage, setDevicesPage] = useState(1);
+  const [devicesSearch, setDevicesSearch] = useState('');
+  const [devicesPlatformFilter, setDevicesPlatformFilter] = useState('all');
+  const [devicesPushFilter, setDevicesPushFilter] = useState('all'); // 'all' | 'true' | 'false'
+  const [devicesLoading, setDevicesLoading] = useState(false);
+  const [devicesError, setDevicesError] = useState(null);
+
+  // Admin Broadcast Notification Modal (POST /notifications/broadcast)
+  const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
+  const [broadcastSubmitting, setBroadcastSubmitting] = useState(false);
+  const [broadcastError, setBroadcastError] = useState(null);
+  const [broadcastUsersList, setBroadcastUsersList] = useState([]);
+  const [broadcastUsersSearch, setBroadcastUsersSearch] = useState('');
+  const [broadcastForm, setBroadcastForm] = useState({
+    title: '',
+    message: '',
+    category: 'ANNOUNCEMENT',
+    targetAudience: 'ALL',
+    targetUserIds: [],
+    platform: 'all',
+    targetVersion: '',
+    appVersion: '',
+    storeUrl: '',
+    sendPush: true,
+    saveInApp: true
+  });
 
 
   // Helper for human-friendly relative time
@@ -285,7 +357,7 @@ const Notifications = () => {
     }
   };
 
-  // Register Device Token
+  // Register Device Token (POST /notifications/device-token)
   const handleRegisterDeviceToken = async (e) => {
     e.preventDefault();
     if (!deviceTokenForm.fcmToken.trim()) {
@@ -312,6 +384,156 @@ const Notifications = () => {
       setDeviceTokenError(err.response?.data?.message || err.message || 'Failed to register device token.');
     } finally {
       setDeviceTokenSubmitting(false);
+    }
+  };
+
+  // Report Device Push Status & App Version (POST /notifications/device-status)
+  const handleSubmitDeviceStatus = async (e) => {
+    e.preventDefault();
+    setDeviceTokenSubmitting(true);
+    setDeviceTokenError(null);
+    setDeviceTokenSuccess(null);
+    try {
+      const payload = {
+        pushEnabled: Boolean(deviceStatusForm.pushEnabled),
+        permissionStatus: deviceStatusForm.permissionStatus || 'DEFAULT',
+        appVersion: deviceStatusForm.appVersion.trim() || '1.0.0',
+        buildNumber: deviceStatusForm.buildNumber.trim() || '1',
+        deviceType: deviceStatusForm.deviceType || 'web',
+        deviceModel: deviceStatusForm.deviceModel.trim() || 'Web Browser',
+        ...(deviceStatusForm.fcmToken.trim() ? { fcmToken: deviceStatusForm.fcmToken.trim() } : {})
+      };
+      const response = await updateDeviceStatusApi(payload);
+      const msg = response.data?.message || 'Device push status updated successfully!';
+      setDeviceTokenSuccess(msg);
+      toast.success(msg);
+      if (isAdmin && activeView === 'devices') {
+        loadAdminDevicesStatus(devicesPage);
+      }
+      setTimeout(() => {
+        setIsDeviceTokenModalOpen(false);
+        setDeviceTokenSuccess(null);
+      }, 1500);
+    } catch (err) {
+      console.error('Failed to update device status:', err);
+      setDeviceTokenError(err.response?.data?.message || err.message || 'Failed to update device status.');
+    } finally {
+      setDeviceTokenSubmitting(false);
+    }
+  };
+
+  // Load Admin Devices Push Status (GET /notifications/admin/devices-status)
+  const loadAdminDevicesStatus = useCallback(
+    async (pageToLoad = 1) => {
+      if (!isAdmin) return;
+      setDevicesLoading(true);
+      setDevicesError(null);
+      try {
+        const params = { page: pageToLoad, limit: 20 };
+        if (devicesSearch.trim()) params.search = devicesSearch.trim();
+        if (devicesPlatformFilter !== 'all') params.platform = devicesPlatformFilter;
+        if (devicesPushFilter !== 'all') params.pushEnabled = devicesPushFilter;
+
+        const res = await getAdminDevicesStatusApi(params);
+        const resData = res.data?.data || {};
+        setDevicesSummary(resData.summary || null);
+        setDeviceUsers(Array.isArray(resData.users) ? resData.users : []);
+        if (res.data?.meta) {
+          setDevicesMeta(res.data.meta);
+        }
+      } catch (err) {
+        console.error('Failed to fetch device statuses:', err);
+        setDevicesError(err.response?.data?.message || err.message || 'Failed to load device statuses.');
+      } finally {
+        setDevicesLoading(false);
+      }
+    },
+    [isAdmin, devicesSearch, devicesPlatformFilter, devicesPushFilter]
+  );
+
+  useEffect(() => {
+    if (!isAdmin || activeView !== 'devices') return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (cancelled) return;
+      await loadAdminDevicesStatus(devicesPage);
+    }, 150);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isAdmin, activeView, devicesPage, loadAdminDevicesStatus]);
+
+  const handleOpenBroadcastModal = async (prefill = {}) => {
+    setBroadcastError(null);
+    setBroadcastUsersSearch('');
+    setBroadcastForm({
+      title: prefill.title || '',
+      message: prefill.message || '',
+      category: prefill.category || 'ANNOUNCEMENT',
+      targetAudience: prefill.targetAudience || 'ALL',
+      targetUserIds: Array.isArray(prefill.targetUserIds) ? prefill.targetUserIds : [],
+      platform: prefill.platform || 'all',
+      targetVersion: prefill.targetVersion || '',
+      appVersion: prefill.appVersion || '',
+      storeUrl: prefill.storeUrl || '',
+      sendPush: prefill.sendPush !== undefined ? prefill.sendPush : true,
+      saveInApp: prefill.saveInApp !== undefined ? prefill.saveInApp : true
+    });
+    setIsBroadcastModalOpen(true);
+
+    if (broadcastUsersList.length === 0) {
+      try {
+        const res = await getUsersApi({ limit: 200 });
+        const list = Array.isArray(res.data?.data) ? res.data.data : Array.isArray(res.data) ? res.data : [];
+        setBroadcastUsersList(list);
+      } catch (err) {
+        console.error('Failed to load users for broadcast targeting:', err);
+      }
+    }
+  };
+
+  const handleSubmitBroadcast = async (e) => {
+    e.preventDefault();
+    if (!broadcastForm.title.trim() || !broadcastForm.message.trim()) {
+      setBroadcastError('Title and message are required.');
+      return;
+    }
+    if (broadcastForm.targetAudience === 'SPECIFIC_USERS' && broadcastForm.targetUserIds.length === 0) {
+      setBroadcastError('Please select at least one target user.');
+      return;
+    }
+
+    setBroadcastSubmitting(true);
+    setBroadcastError(null);
+    try {
+      const payload = {
+        title: broadcastForm.title.trim(),
+        message: broadcastForm.message.trim(),
+        category: broadcastForm.category || 'ANNOUNCEMENT',
+        targetAudience: broadcastForm.targetAudience || 'ALL',
+        ...(broadcastForm.targetAudience === 'SPECIFIC_USERS'
+          ? { targetUserIds: broadcastForm.targetUserIds }
+          : {}),
+        platform: broadcastForm.platform || 'all',
+        ...(broadcastForm.targetVersion.trim() ? { targetVersion: broadcastForm.targetVersion.trim() } : {}),
+        ...(broadcastForm.appVersion.trim() ? { appVersion: broadcastForm.appVersion.trim() } : {}),
+        ...(broadcastForm.storeUrl.trim() ? { storeUrl: broadcastForm.storeUrl.trim() } : {}),
+        sendPush: Boolean(broadcastForm.sendPush),
+        saveInApp: Boolean(broadcastForm.saveInApp)
+      };
+
+      const res = await broadcastNotificationApi(payload);
+      toast.success(res.data?.message || 'Broadcast notification dispatched successfully!');
+      setIsBroadcastModalOpen(false);
+      fetchNotifications(true);
+    } catch (err) {
+      console.error('Broadcast notification error:', err);
+      const errMsg = err.response?.data?.message || err.message || 'Failed to send broadcast.';
+      setBroadcastError(errMsg);
+      toast.error(errMsg);
+    } finally {
+      setBroadcastSubmitting(false);
     }
   };
 
@@ -514,7 +736,7 @@ const Notifications = () => {
   // Keyboard navigation: Up/Down arrow to cycle through notifications, Esc to clear
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) || isDeviceTokenModalOpen) {
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) || isDeviceTokenModalOpen || isBroadcastModalOpen) {
         return;
       }
 
@@ -536,7 +758,7 @@ const Notifications = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handlePrevNotification, handleNextNotification, isDeviceTokenModalOpen, isMobileDetailOpen]);
+  }, [handlePrevNotification, handleNextNotification, isDeviceTokenModalOpen, isBroadcastModalOpen, isMobileDetailOpen]);
 
   // Handlers that safely reset to page 1 on filter changes
   const handleSearchChange = (val) => {
@@ -588,27 +810,40 @@ const Notifications = () => {
             {/* Refresh Button */}
             <button
               type="button"
-              onClick={() => fetchNotifications(true)}
-              disabled={refreshing || loading}
+              onClick={() => (activeView === 'devices' ? loadAdminDevicesStatus(devicesPage) : fetchNotifications(true))}
+              disabled={activeView === 'devices' ? devicesLoading : refreshing || loading}
               className="p-2.5 bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 text-xs font-bold flex items-center transition-all cursor-pointer shadow-md disabled:opacity-50"
-              title="Refresh notifications"
+              title="Refresh"
             >
-              <FiRefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-blue-600' : ''}`} />
+              <FiRefreshCw className={`w-3.5 h-3.5 ${(activeView === 'devices' ? devicesLoading : refreshing) ? 'animate-spin text-blue-600' : ''}`} />
             </button>
 
-            {/* Register Device Token Button */}
+            {/* Register Device Token / Report Status Button */}
             <button
               type="button"
               onClick={() => {
                 setDeviceTokenError(null);
                 setDeviceTokenSuccess(null);
+                setDeviceModalTab('token');
                 setIsDeviceTokenModalOpen(true);
               }}
               className="inline-flex items-center gap-1.5 px-3 py-2 bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10 hover:border-blue-500/40 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 transition-all cursor-pointer shadow-md"
             >
               <FiSmartphone className="text-xs text-blue-500" />
-              <span>Register Token</span>
+              <span>Device & Token</span>
             </button>
+
+            {/* Broadcast Notification (Admin Only) */}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => handleOpenBroadcastModal()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-indigo-600/20 cursor-pointer"
+              >
+                <FiSend className="text-xs" />
+                <span>Broadcast</span>
+              </button>
+            )}
 
             {/* Mark All As Read */}
             <button
@@ -624,6 +859,371 @@ const Notifications = () => {
         }
       />
 
+      {/* Admin View Switcher (Inbox vs Device Push Status & Versions) */}
+      {isAdmin && (
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <SegmentedTabs
+            tabs={[
+              {
+                id: 'inbox',
+                label: 'Notifications Inbox',
+                count: notifications.length
+              },
+              {
+                id: 'devices',
+                label: 'Devices & App Versions',
+                count: devicesSummary?.totalUsers ?? undefined
+              }
+            ]}
+            activeTab={activeView}
+            onChange={(tab) => setActiveView(tab)}
+          />
+        </div>
+      )}
+
+      {activeView === 'devices' && isAdmin ? (
+        <div className="space-y-5">
+          {/* Summary KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="p-4 rounded-2xl bg-white/70 dark:bg-slate-900/60 backdrop-blur-xl border border-blue-500/25 shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Total Users</span>
+                <div className="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                  <FiUsers size={16} />
+                </div>
+              </div>
+              <p className="text-2xl font-black text-slate-900 dark:text-white mt-1 font-mono">
+                {devicesSummary?.totalUsers ?? 0}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white/70 dark:bg-slate-900/60 backdrop-blur-xl border border-emerald-500/25 shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Push Enabled</span>
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                  <FiBell size={16} />
+                </div>
+              </div>
+              <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
+                {devicesSummary?.pushEnabledCount ?? 0}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white/70 dark:bg-slate-900/60 backdrop-blur-xl border border-rose-500/25 shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Push Disabled</span>
+                <div className="w-9 h-9 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                  <FiBellOff size={16} />
+                </div>
+              </div>
+              <p className="text-2xl font-black text-rose-600 dark:text-rose-400 mt-1 font-mono">
+                {devicesSummary?.pushDisabledCount ?? 0}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white/70 dark:bg-slate-900/60 backdrop-blur-xl border border-indigo-500/25 shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Active Tokens</span>
+                <div className="w-9 h-9 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                  <FiSmartphone size={16} />
+                </div>
+              </div>
+              <p className="text-2xl font-black text-indigo-600 dark:text-indigo-400 mt-1 font-mono">
+                {devicesSummary?.activeDeviceTokens ?? 0}
+              </p>
+            </div>
+          </div>
+
+          {/* Breakdown Cards */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* App Versions Breakdown */}
+            <Card className="p-4 sm:p-5 bg-white/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/10">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2">
+                  <FiLayers className="text-indigo-500" />
+                  <span>App Version Breakdown</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleOpenBroadcastModal({
+                      title: 'New App Update v1.1.0 Available!',
+                      message: 'Please update Whatnot Sales from Play Store / App Store for Billing Invoice & Push features.',
+                      category: 'ANNOUNCEMENT',
+                      appVersion: '1.1.0'
+                    })
+                  }
+                  className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer flex items-center gap-1"
+                >
+                  <FiSend size={11} />
+                  <span>Broadcast Update</span>
+                </button>
+              </div>
+              {Array.isArray(devicesSummary?.versionBreakdown) && devicesSummary.versionBreakdown.length > 0 ? (
+                <div className="space-y-2.5">
+                  {devicesSummary.versionBreakdown.map((item, idx) => {
+                    const total = devicesSummary?.totalUsers || 1;
+                    const pct = Math.round(((item.count || 0) / total) * 100);
+                    return (
+                      <div key={item.version || idx} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                            {item.version || 'Unknown'}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                              {item.count} ({pct}%)
+                            </span>
+                            {item.version && !item.version.toLowerCase().includes('unknown') && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleOpenBroadcastModal({
+                                    title: 'App Update Available',
+                                    message: `Please update from version ${item.version} to the latest version.`,
+                                    targetVersion: item.version,
+                                    category: 'ANNOUNCEMENT'
+                                  })
+                                }
+                                className="px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 text-[10px] font-bold hover:bg-indigo-500/20 cursor-pointer"
+                              >
+                                Notify
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div className="h-2 rounded-full bg-slate-100 dark:bg-white/5 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-blue-500 to-indigo-500"
+                            style={{ width: `${Math.min(100, Math.max(2, pct))}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400">No version breakdown data available.</p>
+              )}
+            </Card>
+
+            {/* Platform Breakdown */}
+            <Card className="p-4 sm:p-5 bg-white/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/10">
+              <h3 className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2 mb-3">
+                <FiSmartphone className="text-blue-500" />
+                <span>Platform Breakdown</span>
+              </h3>
+              {Array.isArray(devicesSummary?.platformBreakdown) && devicesSummary.platformBreakdown.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {devicesSummary.platformBreakdown.map((plat, idx) => {
+                    const total = devicesSummary?.totalUsers || 1;
+                    const pct = Math.round(((plat.count || 0) / total) * 100);
+                    return (
+                      <div
+                        key={plat.platform || idx}
+                        className="p-3 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 flex items-center justify-between"
+                      >
+                        <div>
+                          <span className="text-xs font-bold uppercase text-slate-800 dark:text-slate-200 block">
+                            {plat.platform || 'unknown'}
+                          </span>
+                          <span className="text-[11px] text-slate-400 font-mono">{pct}% of users</span>
+                        </div>
+                        <span className="text-lg font-black font-mono text-blue-600 dark:text-blue-400">
+                          {plat.count ?? 0}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400">No platform breakdown data available.</p>
+              )}
+            </Card>
+          </div>
+
+          {/* Filter Bar & Users Device Table */}
+          <Card className="overflow-hidden bg-white/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/10">
+            <div className="p-3.5 sm:p-4 border-b border-slate-200/80 dark:border-white/10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+              <div className="relative flex-1 max-w-sm">
+                <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
+                <input
+                  type="text"
+                  value={devicesSearch}
+                  onChange={(e) => {
+                    setDevicesSearch(e.target.value);
+                    setDevicesPage(1);
+                  }}
+                  placeholder="Search user name, email, model, version..."
+                  className="w-full pl-8 pr-3 py-2 bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <CustomDropdown
+                  value={devicesPlatformFilter}
+                  onChange={(val) => {
+                    setDevicesPlatformFilter(val);
+                    setDevicesPage(1);
+                  }}
+                  options={[
+                    { value: 'all', label: 'All Platforms' },
+                    { value: 'android', label: 'Android' },
+                    { value: 'ios', label: 'iOS' },
+                    { value: 'web', label: 'Web' },
+                    { value: 'unknown', label: 'Unknown' }
+                  ]}
+                  triggerLabel={`Platform: ${devicesPlatformFilter}`}
+                  className="min-w-[130px]"
+                />
+                <CustomDropdown
+                  value={devicesPushFilter}
+                  onChange={(val) => {
+                    setDevicesPushFilter(val);
+                    setDevicesPage(1);
+                  }}
+                  options={[
+                    { value: 'all', label: 'All Push States' },
+                    { value: 'true', label: 'Push Enabled' },
+                    { value: 'false', label: 'Push Disabled' }
+                  ]}
+                  triggerLabel={
+                    devicesPushFilter === 'true'
+                      ? 'Push: Enabled'
+                      : devicesPushFilter === 'false'
+                        ? 'Push: Disabled'
+                        : 'All Push States'
+                  }
+                  className="min-w-[130px]"
+                />
+              </div>
+            </div>
+
+            {devicesError && (
+              <div className="m-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center gap-2">
+                <FiAlertCircle />
+                <span>{devicesError}</span>
+              </div>
+            )}
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-slate-50/90 dark:bg-white/5 border-b border-slate-200/80 dark:border-white/10 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <tr>
+                    <th className="px-4 py-3">User</th>
+                    <th className="px-4 py-3">Push Status</th>
+                    <th className="px-4 py-3">Permission</th>
+                    <th className="px-4 py-3">Platform / Model</th>
+                    <th className="px-4 py-3">App Version</th>
+                    <th className="px-4 py-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/70 dark:divide-white/5">
+                  {devicesLoading ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                        Loading device push statuses...
+                      </td>
+                    </tr>
+                  ) : deviceUsers.length > 0 ? (
+                    deviceUsers.map((du, idx) => {
+                      const uid = du._id || du.userId || idx;
+                      const fullName =
+                        [du.firstName, du.lastName].filter(Boolean).join(' ') || du.name || du.email || 'User';
+                      return (
+                        <tr key={uid} className="hover:bg-slate-50/80 dark:hover:bg-white/[0.03]">
+                          <td className="px-4 py-3">
+                            <p className="font-bold text-slate-900 dark:text-white">{fullName}</p>
+                            {du.email && <p className="text-[11px] text-slate-500">{du.email}</p>}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
+                                du.pushEnabled
+                                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                                  : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                              }`}
+                            >
+                              {du.pushEnabled ? 'Enabled' : 'Disabled'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                            {du.permissionStatus || '-'}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="font-bold uppercase text-[11px] text-slate-800 dark:text-slate-200">
+                              {du.deviceType || du.platform || 'unknown'}
+                            </span>
+                            {du.deviceModel && (
+                              <span className="text-[11px] text-slate-500 block">{du.deviceModel}</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                            {du.appVersion ? `v${du.appVersion}` : 'Unknown'}
+                            {du.buildNumber ? ` (${du.buildNumber})` : ''}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            {du._id || du.userId ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleOpenBroadcastModal({
+                                    targetAudience: 'SPECIFIC_USERS',
+                                    targetUserIds: [du._id || du.userId],
+                                    title: 'Action Required',
+                                    message: ''
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-[11px] font-bold cursor-pointer"
+                              >
+                                <FiSend size={11} />
+                                <span>Notify</span>
+                              </button>
+                            ) : null}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-10 text-center text-slate-500 dark:text-slate-400">
+                        No detailed user device records returned for the current filter.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {devicesMeta.totalPages > 1 && (
+              <div className="p-3.5 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between text-xs">
+                <span className="text-slate-500">
+                  Page <strong>{devicesMeta.page}</strong> of <strong>{devicesMeta.totalPages}</strong> ({devicesMeta.total} records)
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!devicesMeta.hasPrevPage}
+                    onClick={() => setDevicesPage((p) => Math.max(1, p - 1))}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-white/10 disabled:opacity-40 cursor-pointer"
+                  >
+                    <FiChevronLeft />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!devicesMeta.hasNextPage}
+                    onClick={() => setDevicesPage((p) => p + 1)}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-white/10 disabled:opacity-40 cursor-pointer"
+                  >
+                    <FiChevronRight />
+                  </button>
+                </div>
+              </div>
+            )}
+          </Card>
+        </div>
+      ) : (
+      <>
       {/* Main Split-Screen Inbox Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:h-[calc(100vh-165px)] lg:min-h-[580px] lg:max-h-[calc(100vh-165px)]">
         {/* ================= LEFT COLUMN: MASTER LIST (5 cols) ================= */}
@@ -1259,20 +1859,26 @@ const Notifications = () => {
           </div>
         </div>
       )}
+      </>
+      )}
 
-      {/* ================= Device Token Registration Modal ================= */}
+      {/* ================= Device Token & Status Modal ================= */}
       {isDeviceTokenModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 dark:bg-slate-950/50 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="relative w-full max-w-md bg-white/40 dark:bg-slate-950/25 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
+          <div className="relative w-full max-w-md bg-white/95 dark:bg-slate-950/90 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
             {/* Header */}
-            <div className="p-5 sm:p-6 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0 bg-gradient-to-r from-blue-600/60 via-indigo-600/50 to-purple-600/50">
+            <div className="p-5 sm:p-6 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0 bg-gradient-to-r from-blue-600/80 via-indigo-600/70 to-purple-600/70">
               <div className="flex items-center gap-3">
                 <div className="p-2.5 rounded-2xl bg-blue-600 text-white shadow-md shadow-blue-500/20 shrink-0">
                   <FiSmartphone size={20} />
                 </div>
                 <div>
-                  <h3 className="text-base sm:text-lg font-bold text-white">Register Device Token</h3>
-                  <p className="text-[11px] text-blue-100 dark:text-blue-200 mt-0.5">Push notification token setup</p>
+                  <h3 className="text-base sm:text-lg font-bold text-white">Device & Push Setup</h3>
+                  <p className="text-[11px] text-blue-100 dark:text-blue-200 mt-0.5">
+                    {deviceModalTab === 'token'
+                      ? 'Register FCM push notification token'
+                      : 'Report device push status & app version'}
+                  </p>
                 </div>
               </div>
               <button
@@ -1284,6 +1890,42 @@ const Notifications = () => {
               </button>
             </div>
 
+            {/* Modal Mode Switcher */}
+            <div className="px-5 pt-4">
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeviceModalTab('token');
+                    setDeviceTokenError(null);
+                    setDeviceTokenSuccess(null);
+                  }}
+                  className={`py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    deviceModalTab === 'token'
+                      ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  Register Token
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeviceModalTab('status');
+                    setDeviceTokenError(null);
+                    setDeviceTokenSuccess(null);
+                  }}
+                  className={`py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    deviceModalTab === 'status'
+                      ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  Device Status
+                </button>
+              </div>
+            </div>
+
             <div className="p-5 sm:p-6 space-y-4">
               {deviceTokenSuccess && (
                 <div className="p-3 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
@@ -1292,85 +1934,466 @@ const Notifications = () => {
                 </div>
               )}
 
-            {deviceTokenError && (
-              <div className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2">
-                <FiAlertCircle className="text-sm shrink-0" />
-                <span>{deviceTokenError}</span>
-              </div>
-            )}
+              {deviceTokenError && (
+                <div className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                  <FiAlertCircle className="text-sm shrink-0" />
+                  <span>{deviceTokenError}</span>
+                </div>
+              )}
 
-            <form onSubmit={handleRegisterDeviceToken} className="space-y-4 text-xs">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-                  Device Platform
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {['android', 'ios', 'web'].map((dev) => (
+              {deviceModalTab === 'token' ? (
+                <form onSubmit={handleRegisterDeviceToken} className="space-y-4 text-xs">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1.5">
+                      Device Platform
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {['android', 'ios', 'web'].map((dev) => (
+                        <button
+                          key={dev}
+                          type="button"
+                          onClick={() => setDeviceTokenForm((prev) => ({ ...prev, deviceType: dev }))}
+                          className={`py-2 px-2 rounded-xl text-xs font-bold uppercase transition-all border cursor-pointer ${
+                            deviceTokenForm.deviceType === dev
+                              ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                              : 'bg-slate-50 dark:bg-black/20 border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5'
+                          }`}
+                        >
+                          {dev}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                        FCM Device Token
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeviceTokenForm((prev) => ({
+                            ...prev,
+                            fcmToken: 'sample_fcm_token_' + Math.random().toString(36).substring(7)
+                          }))
+                        }
+                        className="text-[10px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                      >
+                        Sample Token
+                      </button>
+                    </div>
+                    <textarea
+                      required
+                      rows={3}
+                      value={deviceTokenForm.fcmToken}
+                      onChange={(e) => setDeviceTokenForm((prev) => ({ ...prev, fcmToken: e.target.value }))}
+                      placeholder="Paste your FCM registration token here..."
+                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 font-mono text-xs resize-none"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200/80 dark:border-white/10">
                     <button
-                      key={dev}
                       type="button"
-                      onClick={() => setDeviceTokenForm((prev) => ({ ...prev, deviceType: dev }))}
-                      className={`py-2 px-2 rounded-xl text-xs font-bold uppercase transition-all border cursor-pointer ${
-                        deviceTokenForm.deviceType === dev
-                          ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                          : 'bg-slate-50 dark:bg-black/20 border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5'
-                      }`}
+                      onClick={() => setIsDeviceTokenModalOpen(false)}
+                      className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 rounded-xl font-bold transition-all cursor-pointer"
                     >
-                      {dev}
+                      Cancel
                     </button>
-                  ))}
-                </div>
-              </div>
+                    <button
+                      type="submit"
+                      disabled={deviceTokenSubmitting}
+                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold transition-all shadow-md shadow-blue-500/25 cursor-pointer disabled:opacity-50"
+                    >
+                      {deviceTokenSubmitting ? 'Registering...' : 'Save Token'}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleSubmitDeviceStatus} className="space-y-3.5 text-xs">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                        Platform
+                      </label>
+                      <CustomDropdown
+                        value={deviceStatusForm.deviceType}
+                        onChange={(val) => setDeviceStatusForm((p) => ({ ...p, deviceType: val }))}
+                        options={[
+                          { value: 'android', label: 'Android' },
+                          { value: 'ios', label: 'iOS' },
+                          { value: 'web', label: 'Web' }
+                        ]}
+                        triggerLabel={deviceStatusForm.deviceType}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                        Permission Status
+                      </label>
+                      <CustomDropdown
+                        value={deviceStatusForm.permissionStatus}
+                        onChange={(val) =>
+                          setDeviceStatusForm((p) => ({
+                            ...p,
+                            permissionStatus: val,
+                            pushEnabled: val === 'GRANTED'
+                          }))
+                        }
+                        options={[
+                          { value: 'GRANTED', label: 'GRANTED' },
+                          { value: 'DENIED', label: 'DENIED' },
+                          { value: 'DEFAULT', label: 'DEFAULT' }
+                        ]}
+                        triggerLabel={deviceStatusForm.permissionStatus}
+                      />
+                    </div>
+                  </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
-                    FCM Device Token
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                        App Version
+                      </label>
+                      <input
+                        type="text"
+                        value={deviceStatusForm.appVersion}
+                        onChange={(e) => setDeviceStatusForm((p) => ({ ...p, appVersion: e.target.value }))}
+                        placeholder="1.0.0"
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 rounded-xl font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                        Build Number
+                      </label>
+                      <input
+                        type="text"
+                        value={deviceStatusForm.buildNumber}
+                        onChange={(e) => setDeviceStatusForm((p) => ({ ...p, buildNumber: e.target.value }))}
+                        placeholder="5"
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 rounded-xl font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                      Device Model
+                    </label>
+                    <input
+                      type="text"
+                      value={deviceStatusForm.deviceModel}
+                      onChange={(e) => setDeviceStatusForm((p) => ({ ...p, deviceModel: e.target.value }))}
+                      placeholder="Pixel 8 / Web Browser"
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 rounded-xl"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                      FCM Token (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={deviceStatusForm.fcmToken}
+                      onChange={(e) => setDeviceStatusForm((p) => ({ ...p, fcmToken: e.target.value }))}
+                      placeholder="Optional FCM token"
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 rounded-xl font-mono"
+                    />
+                  </div>
+
+                  <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(deviceStatusForm.pushEnabled)}
+                      onChange={(e) => setDeviceStatusForm((p) => ({ ...p, pushEnabled: e.target.checked }))}
+                      className="w-4 h-4 rounded accent-blue-600"
+                    />
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">Push Notifications Enabled</span>
                   </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDeviceTokenForm((prev) => ({
-                        ...prev,
-                        fcmToken: 'sample_fcm_token_' + Math.random().toString(36).substring(7)
-                      }))
-                    }
-                    className="text-[10px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                  >
-                    Sample Token
-                  </button>
-                </div>
-                <textarea
-                  required
-                  rows={3}
-                  value={deviceTokenForm.fcmToken}
-                  onChange={(e) => setDeviceTokenForm((prev) => ({ ...prev, fcmToken: e.target.value }))}
-                  placeholder="Paste your FCM registration token here..."
-                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 font-mono text-xs resize-none"
-                />
-              </div>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200/80 dark:border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setIsDeviceTokenModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 rounded-xl font-bold transition-all cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={deviceTokenSubmitting}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold transition-all shadow-md shadow-blue-500/25 cursor-pointer disabled:opacity-50"
-                >
-                  {deviceTokenSubmitting ? 'Registering...' : 'Save Token'}
-                </button>
-              </div>
-            </form>
+                  <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200/80 dark:border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => setIsDeviceTokenModalOpen(false)}
+                      className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 rounded-xl font-bold transition-all cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={deviceTokenSubmitting}
+                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold transition-all shadow-md shadow-blue-500/25 cursor-pointer disabled:opacity-50"
+                    >
+                      {deviceTokenSubmitting ? 'Updating...' : 'Save Device Status'}
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           </div>
         </div>
       )}
+
+      {/* ================= Admin Broadcast Modal (POST /notifications/broadcast) ================= */}
+      {isBroadcastModalOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 dark:bg-slate-950/60 backdrop-blur-md animate-in fade-in duration-200">
+            <div
+              className="absolute inset-0"
+              onClick={() => !broadcastSubmitting && setIsBroadcastModalOpen(false)}
+            />
+            <div className="relative z-10 w-full max-w-xl max-h-[90vh] bg-white/95 dark:bg-slate-950/90 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
+              <div className="p-5 sm:p-6 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0 bg-gradient-to-r from-indigo-600/85 via-blue-600/80 to-indigo-700/80">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-2xl bg-white/20 text-white shadow-md shrink-0">
+                    <FiSend size={19} />
+                  </div>
+                  <div>
+                    <h3 className="text-base sm:text-lg font-bold text-white">Broadcast Notification</h3>
+                    <p className="text-[11px] text-indigo-100 mt-0.5">
+                      Send an announcement, app update alert, or targeted push notification.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={broadcastSubmitting}
+                  onClick={() => setIsBroadcastModalOpen(false)}
+                  className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <FiX size={18} />
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmitBroadcast} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4 text-xs">
+                {broadcastError && (
+                  <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-2">
+                    <FiAlertCircle className="shrink-0" />
+                    <span>{broadcastError}</span>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                    Title <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={broadcastForm.title}
+                    onChange={(e) => setBroadcastForm((p) => ({ ...p, title: e.target.value }))}
+                    placeholder="New App Update v1.1.0 Available!"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                    Message <span className="text-rose-500">*</span>
+                  </label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={broadcastForm.message}
+                    onChange={(e) => setBroadcastForm((p) => ({ ...p, message: e.target.value }))}
+                    placeholder="Please update Whatnot Sales from Play Store / App Store for Billing Invoice & Push features."
+                    className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40 resize-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                      Category
+                    </label>
+                    <CustomDropdown
+                      value={broadcastForm.category}
+                      onChange={(val) => setBroadcastForm((p) => ({ ...p, category: val }))}
+                      options={[
+                        { value: 'ANNOUNCEMENT', label: 'Announcement' },
+                        { value: 'SYSTEM', label: 'System' },
+                        { value: 'ALERT', label: 'Alert' }
+                      ]}
+                      triggerLabel={broadcastForm.category}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                      Target Audience
+                    </label>
+                    <CustomDropdown
+                      value={broadcastForm.targetAudience}
+                      onChange={(val) => setBroadcastForm((p) => ({ ...p, targetAudience: val }))}
+                      options={[
+                        { value: 'ALL', label: 'All Users' },
+                        { value: 'SALES_EXECUTIVE', label: 'Sales Executives' },
+                        { value: 'BILLING_TEAM', label: 'Billing Team' },
+                        { value: 'PROCUREMENT_TEAM', label: 'Procurement Team' },
+                        { value: 'ADMIN', label: 'Admins' },
+                        { value: 'SPECIFIC_USERS', label: 'Specific Users' }
+                      ]}
+                      triggerLabel={broadcastForm.targetAudience}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                      Platform
+                    </label>
+                    <CustomDropdown
+                      value={broadcastForm.platform}
+                      onChange={(val) => setBroadcastForm((p) => ({ ...p, platform: val }))}
+                      options={[
+                        { value: 'all', label: 'All Platforms' },
+                        { value: 'android', label: 'Android' },
+                        { value: 'ios', label: 'iOS' },
+                        { value: 'web', label: 'Web' }
+                      ]}
+                      triggerLabel={broadcastForm.platform}
+                    />
+                  </div>
+                </div>
+
+                {broadcastForm.targetAudience === 'SPECIFIC_USERS' && (
+                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase">
+                        Select Users ({broadcastForm.targetUserIds.length} selected)
+                      </span>
+                      <input
+                        type="text"
+                        value={broadcastUsersSearch}
+                        onChange={(e) => setBroadcastUsersSearch(e.target.value)}
+                        placeholder="Filter users..."
+                        className="px-2.5 py-1 bg-white dark:bg-black/20 border border-slate-200 dark:border-white/10 rounded-lg text-[11px]"
+                      />
+                    </div>
+                    <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
+                      {broadcastUsersList
+                        .filter((u) => {
+                          const q = broadcastUsersSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          const label = `${u.firstName || ''} ${u.lastName || ''} ${u.email || ''}`.toLowerCase();
+                          return label.includes(q);
+                        })
+                        .map((u) => {
+                          const uid = u._id || u.id;
+                          const checked = broadcastForm.targetUserIds.includes(uid);
+                          return (
+                            <label
+                              key={uid}
+                              className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-white dark:hover:bg-white/5 cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  setBroadcastForm((p) => ({
+                                    ...p,
+                                    targetUserIds: e.target.checked
+                                      ? [...p.targetUserIds, uid]
+                                      : p.targetUserIds.filter((id) => id !== uid)
+                                  }));
+                                }}
+                                className="rounded accent-indigo-600"
+                              />
+                              <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                {[u.firstName, u.lastName].filter(Boolean).join(' ') || u.email}
+                              </span>
+                              <span className="text-[10px] text-slate-400 ml-auto">{u.role}</span>
+                            </label>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                      Target Old Version (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={broadcastForm.targetVersion}
+                      onChange={(e) => setBroadcastForm((p) => ({ ...p, targetVersion: e.target.value }))}
+                      placeholder="e.g., 1.0.0"
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 rounded-xl font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                      New App Version (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={broadcastForm.appVersion}
+                      onChange={(e) => setBroadcastForm((p) => ({ ...p, appVersion: e.target.value }))}
+                      placeholder="e.g., 1.1.0"
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 rounded-xl font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
+                    Store / Update URL (Optional)
+                  </label>
+                  <input
+                    type="url"
+                    value={broadcastForm.storeUrl}
+                    onChange={(e) => setBroadcastForm((p) => ({ ...p, storeUrl: e.target.value }))}
+                    placeholder="https://play.google.com/store/apps/details?id=com.whatnot.sales"
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 rounded-xl font-mono"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(broadcastForm.sendPush)}
+                      onChange={(e) => setBroadcastForm((p) => ({ ...p, sendPush: e.target.checked }))}
+                      className="w-4 h-4 rounded accent-indigo-600"
+                    />
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">Send Push Notification</span>
+                  </label>
+                  <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(broadcastForm.saveInApp)}
+                      onChange={(e) => setBroadcastForm((p) => ({ ...p, saveInApp: e.target.checked }))}
+                      className="w-4 h-4 rounded accent-indigo-600"
+                    />
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">Save in In-App Inbox</span>
+                  </label>
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200/80 dark:border-white/10">
+                  <button
+                    type="button"
+                    disabled={broadcastSubmitting}
+                    onClick={() => setIsBroadcastModalOpen(false)}
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 rounded-xl font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={broadcastSubmitting}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold shadow-md shadow-indigo-600/20 cursor-pointer disabled:opacity-50"
+                  >
+                    {broadcastSubmitting ? <FiLoader className="animate-spin" /> : <FiSend />}
+                    <span>{broadcastSubmitting ? 'Sending...' : 'Send Broadcast'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

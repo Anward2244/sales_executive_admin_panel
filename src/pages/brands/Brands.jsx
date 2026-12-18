@@ -49,8 +49,8 @@ const sortBrandsByOrder = (list) => {
 };
 
 const Brands = () => {
-  const { user } = useAuth() || {};
-  const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin';
+  const { user, hasPermission } = useAuth() || {};
+  const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin' || Boolean(hasPermission?.('MANAGE_BRANDS'));
 
   const [brands, setBrands] = useState([]);
   const [loading, setLoading] = useState(true);

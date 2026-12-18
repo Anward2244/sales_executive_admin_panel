@@ -43,7 +43,7 @@ import {
 import { useDisplayPreferences } from '@/utils/displayPreferences';
 
 const Layout = () => {
-  const { user, logout, userPermissions } = useAuth();
+  const { user, logout, userPermissions, permissionsLoaded } = useAuth();
   const { theme, isDark, toggleTheme } = useTheme();
   const { preferences: displayPrefs } = useDisplayPreferences();
   const whatnotLogo = isDark ? whatnotLogoDark : whatnotLogoLight;
@@ -404,17 +404,16 @@ const Layout = () => {
 
   // URL Protection Check
   useEffect(() => {
-    if (user) {
-      if (user.role !== 'admin' && userPermissions.length === 0) return;
+    if (user && permissionsLoaded) {
       const currentAccessibleMenus = getAccessibleMenus(userPermissions, user.role);
       const allowed = isRouteAllowed(location.pathname, currentAccessibleMenus, user.role);
       if (!allowed) {
-        const fallbackRoute = getDefaultRouteForRole(user.role);
+        const fallbackRoute = getDefaultRouteForRole(user.role, currentAccessibleMenus);
         console.warn(`Access denied to path: ${location.pathname}. Redirecting to ${fallbackRoute}.`);
         navigation(fallbackRoute, { replace: true });
       }
     }
-  }, [location.pathname, userPermissions, user]);
+  }, [location.pathname, userPermissions, permissionsLoaded, user, navigation]);
 
   // Click outside handler for dropdowns
   useEffect(() => {
@@ -462,8 +461,11 @@ const Layout = () => {
 
   const getNotificationTargetPath = (item) => {
     if (!isPurchaseOrderNotification(item)) return '/notifications';
+    const currentMenus = getAccessibleMenus(userPermissions, user?.role);
+    const canAllOrders = isRouteAllowed('/purchase-orders', currentMenus, user?.role);
+    const canBillingQueue = isRouteAllowed('/purchase-orders/billing', currentMenus, user?.role);
     const isBillingRole = ['billing', 'billing_team'].includes(String(user?.role || '').toLowerCase());
-    const poBasePath = isBillingRole ? '/purchase-orders/billing' : '/purchase-orders';
+    const poBasePath = (!canAllOrders || isBillingRole) && canBillingQueue ? '/purchase-orders/billing' : '/purchase-orders';
     const targetId =
       item.relatedEntityId ||
       item.relatedEntity?._id ||

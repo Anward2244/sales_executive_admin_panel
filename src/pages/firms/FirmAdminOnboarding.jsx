@@ -31,6 +31,7 @@ import {
 } from '@/api/axios';
 import { formatEntityCode, formatPhone, formatGSTIN, formatPincode } from '@/utils/formatters';
 import { validateEntityCode, validatePhone, validateEmail, validateGSTIN, validatePincode } from '@/utils/validators';
+import { useAuth } from '@/context/AuthContext';
 
 const INITIAL_ONBOARD_FORM = {
   companyId: '',
@@ -81,6 +82,9 @@ const BUSINESS_TYPES = [
 ];
 
 const FirmAdminOnboarding = () => {
+  const { user, hasPermission } = useAuth();
+  const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin';
+  const canManageFirms = isAdmin || Boolean(hasPermission?.('MANAGE_FIRMS'));
   const { salesExecutiveId: paramSalesExecutiveId } = useParams();
   const [searchParams] = useSearchParams();
 
@@ -856,13 +860,15 @@ const FirmAdminOnboarding = () => {
             </button>
 
             {/* Admin Onboard CTA */}
-            <button
-              onClick={() => handleOpenOnboardModal()}
-              className="px-4 py-2 text-xs font-bold text-white rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-md shadow-blue-500/20 hover:shadow-lg hover:shadow-blue-500/30 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
-            >
-              <FiPlus className="text-base" />
-              <span>Admin Onboard</span>
-            </button>
+            {canManageFirms && (
+              <button
+                onClick={() => handleOpenOnboardModal()}
+                className="px-4 py-2 text-xs font-bold text-white rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-md shadow-blue-500/20 hover:shadow-lg hover:shadow-blue-500/30 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
+              >
+                <FiPlus className="text-base" />
+                <span>Admin Onboard</span>
+              </button>
+            )}
           </div>
         }
       />
@@ -1098,14 +1104,14 @@ const FirmAdminOnboarding = () => {
                   >
                     Reset Filters
                   </button>
-                ) : (
+                ) : canManageFirms ? (
                   <button
                     onClick={() => handleOpenOnboardModal()}
                     className="px-4 py-2 text-xs font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 transition-all cursor-pointer shadow-md"
                   >
                     Onboard New Firm
                   </button>
-                )
+                ) : null
               }
             />
           </div>
@@ -1160,14 +1166,16 @@ const FirmAdminOnboarding = () => {
                       </div>
 
                       {/* Quick Action: Direct Onboard for this creator */}
-                      <button
-                        type="button"
-                        onClick={() => handleOpenOnboardModal(executiveId)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-white/5 transition-all cursor-pointer"
-                        title={`Onboard new firm for ${name}`}
-                      >
-                        <FiPlus size={16} />
-                      </button>
+                      {canManageFirms && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenOnboardModal(executiveId)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-white/5 transition-all cursor-pointer"
+                          title={`Onboard new firm for ${name}`}
+                        >
+                          <FiPlus size={16} />
+                        </button>
+                      )}
                     </div>
 
                     {/* Contact Info */}
@@ -1331,19 +1339,21 @@ const FirmAdminOnboarding = () => {
                   </div>
 
                   <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleOpenOnboardModal(
-                          selectedCreator.salesExecutiveId || selectedCreator._id || selectedCreator.id
-                        )
-                      }
-                      className="px-2.5 sm:px-3 py-1.5 text-xs font-bold text-white bg-white/15 hover:bg-white/25 border border-white/20 rounded-xl transition-all flex items-center gap-1.5 shadow-sm cursor-pointer active:scale-95"
-                    >
-                      <FiPlus size={14} />
-                      <span className="hidden sm:inline">Onboard for {selectedCreator.firstName || 'Creator'}</span>
-                      <span className="sm:hidden">Onboard</span>
-                    </button>
+                    {canManageFirms && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleOpenOnboardModal(
+                            selectedCreator.salesExecutiveId || selectedCreator._id || selectedCreator.id
+                          )
+                        }
+                        className="px-2.5 sm:px-3 py-1.5 text-xs font-bold text-white bg-white/15 hover:bg-white/25 border border-white/20 rounded-xl transition-all flex items-center gap-1.5 shadow-sm cursor-pointer active:scale-95"
+                      >
+                        <FiPlus size={14} />
+                        <span className="hidden sm:inline">Onboard for {selectedCreator.firstName || 'Creator'}</span>
+                        <span className="sm:hidden">Onboard</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {

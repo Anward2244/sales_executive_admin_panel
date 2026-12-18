@@ -1,41 +1,95 @@
 export const DEFAULT_ROLE_PERMISSIONS = {
   admin: [
-    'orders_view', 'orders_manage', 'customers_view', 'customers_manage',
-    'ledgers_manage', 'invoices_upload', 'banners_manage', 'notifications_send',
-    'chat_view', 'chat_respond', 'campaigns_view', 'campaigns_manage',
-    'products_view', 'products_manage', 'categories_view', 'categories_manage'
-  ],
-  sales_executive: [
-    'orders_view', 'orders_create', 'products_view', 'categories_view'
-  ],
-  sales_head: [
-    'orders_view', 'customers_view', 'chat_view', 'products_view'
-  ],
-  tsm: [
-    'orders_view', 'customers_view'
+    'VIEW_DASHBOARD',
+    'VIEW_REPORTS',
+    'VIEW_EMAIL_LOGS',
+    'VIEW_PURCHASE_ORDERS',
+    'APPROVE_PURCHASE_ORDERS',
+    'REJECT_PURCHASE_ORDERS',
+    'DISPATCH_PURCHASE_ORDERS',
+    'MANAGE_INVOICES',
+    'VIEW_FIRMS',
+    'MANAGE_FIRMS',
+    'REVIEW_FIRMS',
+    'VIEW_COMPANIES',
+    'MANAGE_COMPANIES',
+    'VIEW_PRODUCTS',
+    'MANAGE_PRODUCTS',
+    'MANAGE_BRANDS',
+    'MANAGE_CATEGORIES',
+    'MANAGE_BRAND_ROUTINGS'
   ],
   billing_team: [
-    'orders_view', 'orders_manage', 'customers_view', 'ledgers_manage', 'invoices_upload'
+    'VIEW_DASHBOARD',
+    'VIEW_PURCHASE_ORDERS',
+    'DISPATCH_PURCHASE_ORDERS',
+    'MANAGE_INVOICES',
+    'VIEW_FIRMS',
+    'VIEW_COMPANIES',
+    'VIEW_PRODUCTS'
   ],
   billing: [
-    'orders_view', 'orders_manage', 'customers_view', 'ledgers_manage', 'invoices_upload'
+    'VIEW_DASHBOARD',
+    'VIEW_PURCHASE_ORDERS',
+    'DISPATCH_PURCHASE_ORDERS',
+    'MANAGE_INVOICES',
+    'VIEW_FIRMS',
+    'VIEW_COMPANIES',
+    'VIEW_PRODUCTS'
   ],
-  warehouse: [
-    'orders_view'
-  ]
+  procurement_team: [
+    'VIEW_DASHBOARD',
+    'VIEW_PURCHASE_ORDERS',
+    'VIEW_FIRMS',
+    'VIEW_COMPANIES',
+    'VIEW_PRODUCTS',
+    'VIEW_REPORTS'
+  ],
+  sales_executive: []
 };
 
-export const getDefaultRouteForRole = () => '/';
+export const checkPermission = (permissionOrList, userPermissions = [], userRole = '') => {
+  const normalizedRole = String(userRole || '').toLowerCase();
+  if (normalizedRole === 'admin') return true;
+  if (!permissionOrList) return true;
+  const userSet = new Set((userPermissions || []).map((p) => String(p).toUpperCase()));
+  if (Array.isArray(permissionOrList)) {
+    return permissionOrList.some((p) => userSet.has(String(p).toUpperCase()));
+  }
+  return userSet.has(String(permissionOrList).toUpperCase());
+};
+
+export const getDefaultRouteForRole = (userRole = '', accessibleMenus = []) => {
+  if (String(userRole || '').toLowerCase() === 'admin') return '/';
+  if (Array.isArray(accessibleMenus) && accessibleMenus.length > 0) {
+    const first = accessibleMenus[0];
+    if (first?.subMenus?.length > 0) return first.subMenus[0].path;
+    if (first?.path) return first.path;
+  }
+  return '/';
+};
 
 export const isAllowed = (item, userPermissions = [], userRole = '') => {
   const normalizedRole = String(userRole || '').toLowerCase();
   if (normalizedRole === 'admin') return true;
-  if (Array.isArray(item.roles) && item.roles.length > 0) {
-    if (!item.roles.map(r => r.toLowerCase()).includes(normalizedRole)) return false;
+  if (item.adminOnly) return false;
+
+  if (
+    Array.isArray(item.baseRoles) &&
+    item.baseRoles.map((r) => r.toLowerCase()).includes(normalizedRole)
+  ) {
+    return true;
   }
-  if (item.role && item.role.toLowerCase() !== normalizedRole) return false;
-  if (item.permission && !userPermissions.includes(item.permission)) return false;
-  return true;
+
+  const requiredPerms = item.permissions || (item.permission ? [item.permission] : null);
+  if (Array.isArray(requiredPerms) && requiredPerms.length > 0) {
+    return checkPermission(requiredPerms, userPermissions, userRole);
+  }
+
+  if (Array.isArray(item.roles) && item.roles.length > 0) {
+    return item.roles.map((r) => r.toLowerCase()).includes(normalizedRole);
+  }
+  return false;
 };
 
 export const filterAccessibleMenus = (allMenus = [], userPermissions = [], userRole = '') => {
@@ -58,7 +112,9 @@ export const isRouteAllowed = (path, userMenus = [], userRole = '') => {
   if (path === '/profile' || path === '/settings') return true;
 
   let checkPath = path;
-  if (path.startsWith('/users/list/') || path.startsWith('/users/')) {
+  if (path.startsWith('/users/permissions')) {
+    checkPath = '/users/permissions';
+  } else if (path.startsWith('/users/list/') || path.startsWith('/users/')) {
     checkPath = '/users';
   } else if (path.startsWith('/companies/')) {
     checkPath = '/companies';

@@ -40,6 +40,7 @@ import { validateEntityCode } from '@/utils/validators';
 import { TableSkeleton, SkeletonPulse } from '@/components/ui/Skeleton';
 import { StatusBadge, EmptyState, OptimizedImage, SegmentedTabs } from '@/components/ui';
 import { useToast } from '@/context/ToastContext';
+import { useAuth } from '@/context/AuthContext';
 
 const INITIAL_FORM = {
   name: '',
@@ -50,6 +51,9 @@ const INITIAL_FORM = {
 };
 
 const Companies = () => {
+  const { user, hasPermission } = useAuth();
+  const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin';
+  const canManageCompanies = isAdmin || Boolean(hasPermission?.('MANAGE_COMPANIES'));
   const navigate = useNavigate();
   const location = useLocation();
   const { id: routeCompanyId } = useParams();
@@ -548,16 +552,18 @@ const Companies = () => {
 
       {/* Filter and Action Bar */}
       <div className="flex flex-col sm:flex-row gap-3 items-center justify-between bg-white/40 dark:bg-slate-900/60 backdrop-blur-none p-2.5 sm:p-2 rounded-2xl sm:rounded-full border border-slate-200/80 dark:border-white/10 shadow-md">
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={handleOpenModal}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-full transition-all shadow-lg shadow-blue-600/25 cursor-pointer active:scale-95"
-          >
-            <FiPlus className="text-base" />
-            <span>Add Company</span>
-          </button>
-        </div>
+        {canManageCompanies && (
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={handleOpenModal}
+              className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-full transition-all shadow-lg shadow-blue-600/25 cursor-pointer active:scale-95"
+            >
+              <FiPlus className="text-base" />
+              <span>Add Company</span>
+            </button>
+          </div>
+        )}
 
         {/* Status Segmented Tabs (unified SegmentedTabs) */}
         <SegmentedTabs
@@ -769,27 +775,31 @@ const Companies = () => {
                               >
                                 <FiEye size={13} />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenDrawer(company, 'edit')}
-                                className="inline-flex items-center gap-1.5 px-1.5 py-1.5 text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 border border-amber-200/60 dark:border-amber-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98]"
-                                title="Edit Company"
-                              >
-                                <FiEdit2 size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteCompany(company)}
-                                disabled={actionLoadingId === company._id}
-                                className="inline-flex items-center gap-1.5 px-1.5 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/60 dark:border-rose-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98]"
-                                title="Delete Company"
-                              >
-                                {actionLoadingId === company._id ? (
-                                  <FiLoader className="text-sm animate-spin text-rose-500" />
-                                ) : (
-                                  <FiTrash2 className="text-sm" />
-                                )}
-                              </button>
+                              {canManageCompanies && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenDrawer(company, 'edit')}
+                                    className="inline-flex items-center gap-1.5 px-1.5 py-1.5 text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 border border-amber-200/60 dark:border-amber-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98]"
+                                    title="Edit Company"
+                                  >
+                                    <FiEdit2 size={13} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteCompany(company)}
+                                    disabled={actionLoadingId === company._id}
+                                    className="inline-flex items-center gap-1.5 px-1.5 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/60 dark:border-rose-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98]"
+                                    title="Delete Company"
+                                  >
+                                    {actionLoadingId === company._id ? (
+                                      <FiLoader className="text-sm animate-spin text-rose-500" />
+                                    ) : (
+                                      <FiTrash2 className="text-sm" />
+                                    )}
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1131,29 +1141,31 @@ const Companies = () => {
                       <FiEye className="text-[11px]" />
                       <span>Overview & Details</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDrawerMode('edit');
-                        setEditError(null);
-                        if (selectedCompany) {
-                          setEditFormData({
-                            name: selectedCompany.name || '',
-                            code: selectedCompany.code || '',
-                            description: selectedCompany.description || '',
-                            logo: selectedCompany.logo || '',
-                            isActive: Boolean(selectedCompany.isActive)
-                          });
-                        }
-                      }}
-                      className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${drawerMode === 'edit'
-                          ? 'bg-white text-blue-700 shadow-xs'
-                          : 'text-white/80 hover:text-white hover:bg-white/10'
-                        }`}
-                    >
-                      <FiEdit2 className="text-[11px]" />
-                      <span>Edit Company</span>
-                    </button>
+                    {canManageCompanies && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDrawerMode('edit');
+                          setEditError(null);
+                          if (selectedCompany) {
+                            setEditFormData({
+                              name: selectedCompany.name || '',
+                              code: selectedCompany.code || '',
+                              description: selectedCompany.description || '',
+                              logo: selectedCompany.logo || '',
+                              isActive: Boolean(selectedCompany.isActive)
+                            });
+                          }
+                        }}
+                        className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${drawerMode === 'edit'
+                            ? 'bg-white text-blue-700 shadow-xs'
+                            : 'text-white/80 hover:text-white hover:bg-white/10'
+                          }`}
+                      >
+                        <FiEdit2 className="text-[11px]" />
+                        <span>Edit Company</span>
+                      </button>
+                    )}
                   </div>
 
                   {/* Stepper Navigation */}
@@ -1455,19 +1467,23 @@ const Companies = () => {
               <div className="p-4 sm:p-5 border-t border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-slate-950/40 backdrop-blur-md flex items-center justify-between gap-3">
                 {drawerMode === 'details' ? (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteCompany(selectedCompany)}
-                      disabled={actionLoadingId === selectedCompany?._id}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-xl border border-rose-200/60 dark:border-rose-500/20 transition-all cursor-pointer disabled:opacity-50"
-                    >
-                      {actionLoadingId === selectedCompany?._id ? (
-                        <FiLoader className="animate-spin text-sm" />
-                      ) : (
-                        <FiTrash2 className="text-sm" />
-                      )}
-                      <span>Delete Company</span>
-                    </button>
+                    {canManageCompanies ? (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCompany(selectedCompany)}
+                        disabled={actionLoadingId === selectedCompany?._id}
+                        className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-xl border border-rose-200/60 dark:border-rose-500/20 transition-all cursor-pointer disabled:opacity-50"
+                      >
+                        {actionLoadingId === selectedCompany?._id ? (
+                          <FiLoader className="animate-spin text-sm" />
+                        ) : (
+                          <FiTrash2 className="text-sm" />
+                        )}
+                        <span>Delete Company</span>
+                      </button>
+                    ) : (
+                      <div />
+                    )}
 
                     <div className="flex items-center gap-2">
                       <button

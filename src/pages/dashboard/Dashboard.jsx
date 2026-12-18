@@ -2420,12 +2420,12 @@ const AdminDashboard = () => {
 };
 
 const Dashboard = () => {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const role = String(user?.role || '').toLowerCase();
-  if (role === 'sales_executive') {
+  if (role === 'sales_executive' && !hasPermission?.('VIEW_DASHBOARD')) {
     return <SalesExecutiveDashboard />;
   }
-  if (role === 'billing_team' || role === 'billing') {
+  if ((role === 'billing_team' || role === 'billing') && !hasPermission?.('VIEW_REPORTS')) {
     return <BillingDashboard />;
   }
   return <AdminDashboard />;

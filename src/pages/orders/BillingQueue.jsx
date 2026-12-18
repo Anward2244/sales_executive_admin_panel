@@ -141,10 +141,12 @@ const getUserDisplayName = (person, fallback = 'N/A') => {
 };
 
 const BillingQueue = () => {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const { toast } = useToast();
   const role = String(user?.role || '').toLowerCase();
-  const canDispatch = !role || role === 'admin' || role === 'billing_team' || role === 'billing';
+  const isAdmin = !role || role === 'admin';
+  const canDispatch = isAdmin || Boolean(hasPermission?.('DISPATCH_PURCHASE_ORDERS'));
+  const canManageInvoices = isAdmin || Boolean(hasPermission?.('MANAGE_INVOICES'));
 
   const location = useLocation();
   const navigate = useNavigate();
@@ -1200,7 +1202,7 @@ const BillingQueue = () => {
                       const badge = getStatusBadge(status);
                       const BadgeIcon = badge.icon;
                       const isDispatchable = status === 'APPROVED' || status === 'BILLED';
-                      const canManageInvoice = canDispatch && ['APPROVED', 'BILLED', 'DISPATCHED'].includes(status);
+                      const canManageInvoice = canManageInvoices && ['APPROVED', 'BILLED', 'DISPATCHED'].includes(status);
                       const invoiceMeta = getOrderInvoiceMeta(order);
 
                       return (
@@ -1889,7 +1891,7 @@ const BillingQueue = () => {
                   {(() => {
                     const invMeta = getOrderInvoiceMeta(selectedOrder);
                     const canEditInv =
-                      canDispatch && ['APPROVED', 'BILLED', 'DISPATCHED'].includes((selectedOrder.status || '').toUpperCase());
+                      canManageInvoices && ['APPROVED', 'BILLED', 'DISPATCHED'].includes((selectedOrder.status || '').toUpperCase());
                     return (
                       <div className="p-4 rounded-2xl bg-violet-500/5 dark:bg-violet-500/10 border border-violet-500/20 text-xs">
                         <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
@@ -2117,29 +2119,32 @@ const BillingQueue = () => {
                     </button>
                   </div>
 
-                  {canDispatch && ['APPROVED', 'BILLED', 'DISPATCHED'].includes((selectedOrder.status || '').toUpperCase()) && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setInvoiceModalOrder(selectedOrder)}
-                        className="px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-violet-600/20 cursor-pointer"
-                      >
-                        {hasAttachedInvoice(selectedOrder) ? <FiEdit2 size={13} /> : <FiUploadCloud size={13} />}
-                        <span>{hasAttachedInvoice(selectedOrder) ? 'Update Invoice' : 'Upload Invoice'}</span>
-                      </button>
+                  {(canManageInvoices || canDispatch) &&
+                    ['APPROVED', 'BILLED', 'DISPATCHED'].includes((selectedOrder.status || '').toUpperCase()) && (
+                      <div className="flex items-center gap-2">
+                        {canManageInvoices && (
+                          <button
+                            type="button"
+                            onClick={() => setInvoiceModalOrder(selectedOrder)}
+                            className="px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-violet-600/20 cursor-pointer"
+                          >
+                            {hasAttachedInvoice(selectedOrder) ? <FiEdit2 size={13} /> : <FiUploadCloud size={13} />}
+                            <span>{hasAttachedInvoice(selectedOrder) ? 'Update Invoice' : 'Upload Invoice'}</span>
+                          </button>
+                        )}
 
-                      {['APPROVED', 'BILLED'].includes((selectedOrder.status || '').toUpperCase()) && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDispatchModal(selectedOrder)}
-                          className="px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-cyan-600/20 cursor-pointer"
-                        >
-                          <FiTruck />
-                          <span>Dispatch Order</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
+                        {canDispatch && ['APPROVED', 'BILLED'].includes((selectedOrder.status || '').toUpperCase()) && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenDispatchModal(selectedOrder)}
+                            className="px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-cyan-600/20 cursor-pointer"
+                          >
+                            <FiTruck />
+                            <span>Dispatch Order</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                 </div>
               </div>
             </div>
