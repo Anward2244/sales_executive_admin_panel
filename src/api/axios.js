@@ -76,6 +76,50 @@ export const resetPasswordApi = async (data) => {
   return api.post('/v1/auth/reset-password', data);
 };
 
+export const sendLoginOtpApi = async (email) => {
+  try {
+    return await api.post('/v1/auth/login/send-otp', { email });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/auth/login/send-otp', { email });
+    }
+    throw err;
+  }
+};
+
+export const verifyLoginOtpApi = async ({ email, otp }) => {
+  try {
+    return await api.post('/v1/auth/login/verify-otp', { email, otp });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/auth/login/verify-otp', { email, otp });
+    }
+    throw err;
+  }
+};
+
+export const sendRegisterOtpApi = async ({ email, firstName }) => {
+  try {
+    return await api.post('/v1/auth/register/send-otp', { email, firstName });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/auth/register/send-otp', { email, firstName });
+    }
+    throw err;
+  }
+};
+
+export const verifyRegisterOtpApi = async ({ email, otp }) => {
+  try {
+    return await api.post('/v1/auth/register/verify-otp', { email, otp });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/auth/register/verify-otp', { email, otp });
+    }
+    throw err;
+  }
+};
+
 export const getProfileApi = async () => {
   try {
     return await api.get('/v1/admin/profile');
@@ -835,6 +879,10 @@ export const getPurchaseOrdersApi = async (params = {}) => {
   return fetchAllPages('/v1/purchase-orders', '/purchase-orders', params);
 };
 
+export const getBillingQueueApi = async (params = {}) => {
+  return fetchAllPages('/v1/purchase-orders/billing/queue', '/purchase-orders/billing/queue', params);
+};
+
 export const createPurchaseOrderApi = async (orderData) => {
   try {
     return await api.post('/v1/purchase-orders', orderData);
@@ -897,6 +945,39 @@ export const dispatchPurchaseOrderApi = async (id, data = {}) => {
   } catch (err) {
     if (err.response?.status === 404) {
       return await api.patch(`/purchase-orders/${id}/dispatch`, data);
+    }
+    throw err;
+  }
+};
+
+export const uploadPurchaseOrderInvoiceApi = async (id, data) => {
+  try {
+    return await api.post(`/v1/purchase-orders/${id}/invoice`, data);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/purchase-orders/${id}/invoice`, data);
+    }
+    throw err;
+  }
+};
+
+export const updatePurchaseOrderInvoiceApi = async (id, data) => {
+  try {
+    return await api.put(`/v1/purchase-orders/${id}/invoice`, data);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.put(`/purchase-orders/${id}/invoice`, data);
+    }
+    throw err;
+  }
+};
+
+export const getPurchaseOrderInvoiceFileApi = async (id) => {
+  try {
+    return await api.get(`/v1/purchase-orders/${id}/invoice/file`, { responseType: 'blob' });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get(`/purchase-orders/${id}/invoice/file`, { responseType: 'blob' });
     }
     throw err;
   }

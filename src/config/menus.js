@@ -1,12 +1,12 @@
 import { 
   FiHome, FiGrid, FiBriefcase, FiServer, 
   FiBell, FiBox, FiShoppingCart, FiPieChart, FiUsers, FiSettings,
-  FiUserCheck, FiList, FiMail, FiGitBranch, FiUserPlus, FiTag
+  FiUserCheck, FiList, FiMail, FiGitBranch, FiUserPlus, FiTag, FiFileText
 } from 'react-icons/fi';
 import { filterAccessibleMenus } from '../utils/rbac';
 
 const PAGES = {
-  DASHBOARD: { path: '/', name: 'Dashboard', icon: FiHome, roles: ['admin', 'sales_executive'] },
+  DASHBOARD: { path: '/', name: 'Dashboard', icon: FiHome, roles: ['admin', 'sales_executive', 'billing_team', 'billing'] },
   USERS: { path: '/users', name: 'Users', icon: FiUsers, roles: ['admin'] },
   FIRMS: {
     path: '/firms',
@@ -32,7 +32,17 @@ const PAGES = {
       { path: '/brand-routings', name: 'Brand Routings', icon: FiGitBranch, roles: ['admin'] },
     ]
   },
-  PURCHASE_ORDERS: { path: '/purchase-orders', name: 'Purchase Orders', icon: FiShoppingCart, roles: ['admin', 'sales_executive'], permission: 'orders_view' },
+  PURCHASE_ORDERS: {
+    path: '/purchase-orders',
+    name: 'Purchase Orders',
+    icon: FiShoppingCart,
+    roles: ['admin', 'sales_executive', 'billing_team', 'billing'],
+    permission: 'orders_view',
+    subMenus: [
+      { path: '/purchase-orders', name: 'All Purchase Orders', icon: FiList, roles: ['admin', 'sales_executive'], permission: 'orders_view' },
+      { path: '/purchase-orders/billing', name: 'Billing Queue', icon: FiFileText, roles: ['admin', 'billing_team', 'billing'], permission: 'orders_view' },
+    ]
+  },
   NOTIFICATIONS: {
     path: '/notifications',
     name: 'Notifications',
@@ -44,7 +54,7 @@ const PAGES = {
     ]
   },
   REPORTS: { path: '/reports', name: 'Reports', icon: FiPieChart, roles: ['admin'] },
-  SETTINGS: { path: '/settings', name: 'Settings', icon: FiSettings, roles: ['admin', 'sales_executive'] },
+  SETTINGS: { path: '/settings', name: 'Settings', icon: FiSettings, roles: ['admin', 'sales_executive', 'billing_team', 'billing'] },
 };
 
 export const getAccessibleMenus = (userPermissions = [], userRole = '') => {

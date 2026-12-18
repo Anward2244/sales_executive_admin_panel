@@ -1,6 +1,13 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import { jwtDecode } from 'jwt-decode';
-import { api, refreshAuthToken } from '../api/axios';
+import {
+  api,
+  refreshAuthToken,
+  sendLoginOtpApi,
+  verifyLoginOtpApi,
+  sendRegisterOtpApi,
+  verifyRegisterOtpApi
+} from '../api/axios';
 import { DEFAULT_ROLE_PERMISSIONS } from '../utils/rbac';
 
 const AuthContext = createContext(null);
@@ -112,82 +119,73 @@ export const AuthProvider = ({ children }) => {
     loadPermissions();
   }, [user]);
 
-  const login = async (email, password) => {
-    try {
-      const response = await api.post('/v1/auth/login', { email, password });
+  const persistAuthSession = (resData = {}, fallbackRole = 'ADMIN') => {
+    const payload = resData.data || resData;
+    const userObj = payload.user || payload;
+    const tokens = payload.tokens || {};
+    const token = tokens.accessToken || resData.token || payload.token;
+    const refreshToken = tokens.refreshToken || resData.refreshToken || payload.refreshToken;
 
-      const resData = response.data || {};
-      const payload = resData.data || resData;
-      const userObj = payload.user || payload;
-      const tokens = payload.tokens || {};
-      const token = tokens.accessToken || resData.token || payload.token;
-      const refreshToken = tokens.refreshToken || resData.refreshToken || payload.refreshToken;
-
-      if (token) {
-        sessionStorage.setItem('accessToken', token);
-      }
-      if (refreshToken) {
-        sessionStorage.setItem('refreshToken', refreshToken);
-      }
-
-      const role = (userObj.role || 'ADMIN').toLowerCase();
-      const name = userObj.name || `${userObj.firstName || ''} ${userObj.lastName || ''}`.trim() || userObj.email;
-
-      const userData = {
-        ...userObj,
-        _id: userObj._id || userObj.id,
-        role,
-        rawRole: userObj.role,
-        name,
-        email: userObj.email,
-        token
-      };
-
-      sessionStorage.setItem('user', JSON.stringify(userData));
-      setUser(userData);
-      return resData;
-    } catch (err) {
-      throw err;
+    if (token) {
+      sessionStorage.setItem('accessToken', token);
     }
+    if (refreshToken) {
+      sessionStorage.setItem('refreshToken', refreshToken);
+    }
+
+    const role = (userObj.role || fallbackRole).toLowerCase();
+    const name = userObj.name || `${userObj.firstName || ''} ${userObj.lastName || ''}`.trim() || userObj.email;
+
+    const userData = {
+      ...userObj,
+      _id: userObj._id || userObj.id,
+      role,
+      rawRole: userObj.role,
+      name,
+      email: userObj.email,
+      token
+    };
+
+    sessionStorage.setItem('user', JSON.stringify(userData));
+    setUser(userData);
+    return resData;
+  };
+
+  const login = async (email, password) => {
+    const response = await api.post('/v1/auth/login', { email, password });
+    return persistAuthSession(response.data || {}, 'ADMIN');
+  };
+
+  const sendLoginOtp = async (email) => {
+    const response = await sendLoginOtpApi(email);
+    return response.data;
+  };
+
+  const verifyLoginOtp = async (email, otp) => {
+    const response = await verifyLoginOtpApi({ email, otp });
+    return persistAuthSession(response.data || {}, 'SALES_EXECUTIVE');
+  };
+
+  const sendRegisterOtp = async ({ email, firstName }) => {
+    const response = await sendRegisterOtpApi({ email, firstName });
+    return response.data;
+  };
+
+  const verifyRegisterOtp = async ({ email, otp }) => {
+    const response = await verifyRegisterOtpApi({ email, otp });
+    return response.data;
   };
 
   const register = async (registrationData) => {
-    try {
-      const response = await api.post('/v1/auth/register', registrationData);
-
-      const resData = response.data || {};
-      const payload = resData.data || resData;
-      const userObj = payload.user || payload;
-      const tokens = payload.tokens || {};
-      const token = tokens.accessToken || resData.token || payload.token;
-      const refreshToken = tokens.refreshToken || resData.refreshToken || payload.refreshToken;
-
-      if (token) {
-        sessionStorage.setItem('accessToken', token);
-      }
-      if (refreshToken) {
-        sessionStorage.setItem('refreshToken', refreshToken);
-      }
-
-      const role = (userObj.role || 'SALES_EXECUTIVE').toLowerCase();
-      const name = userObj.name || `${userObj.firstName || ''} ${userObj.lastName || ''}`.trim() || userObj.email;
-
-      const userData = {
-        ...userObj,
-        _id: userObj._id || userObj.id,
-        role,
-        rawRole: userObj.role,
-        name,
-        email: userObj.email,
-        token
-      };
-
-      sessionStorage.setItem('user', JSON.stringify(userData));
-      setUser(userData);
-      return resData;
-    } catch (err) {
-      throw err;
+    const response = await api.post('/v1/auth/register', registrationData);
+    const resData = response.data || {};
+    const payload = resData.data || resData;
+    const tokens = payload.tokens || {};
+    const hasAccessToken = Boolean(tokens.accessToken || resData.token || payload.token);
+    if (hasAccessToken) {
+      return persistAuthSession(resData, 'SALES_EXECUTIVE');
     }
+    return resData;
   };
 
   const logout = async () => {
@@ -238,7 +236,23 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, setUser, updateUser, login, logout, register, forgotPassword, resetPassword, refreshAuthToken, loading, userPermissions }}>
+    <AuthContext.Provider value={{
+      user,
+      setUser,
+      updateUser,
+      login,
+      sendLoginOtp,
+      verifyLoginOtp,
+      sendRegisterOtp,
+      verifyRegisterOtp,
+      logout,
+      register,
+      forgotPassword,
+      resetPassword,
+      refreshAuthToken,
+      loading,
+      userPermissions
+    }}>
       {!loading && children}
     </AuthContext.Provider>
   );

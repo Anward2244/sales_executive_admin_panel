@@ -54,6 +54,7 @@ const getRoleBadgeClass = (role) => {
       return 'bg-indigo-500/60 dark:bg-indigo-500/10 text-white dark:text-indigo-600 border-indigo-500/20';
     case 'WAREHOUSE':
       return 'bg-amber-500/60 dark:bg-amber-500/10 text-white dark:text-amber-600 border-amber-500/20';
+    case 'BILLING_TEAM':
     case 'BILLING':
       return 'bg-emerald-500/60 dark:bg-emerald-500/10 text-white dark:text-emerald-600 border-emerald-500/20';
     default:
@@ -1768,6 +1769,7 @@ const UsersList = () => {
                         onChange={(val) => setFormData((prev) => ({ ...prev, role: val }))}
                         options={[
                           { value: 'SALES_EXECUTIVE', label: 'Sales Executive' },
+                          { value: 'BILLING_TEAM', label: 'Billing Team' },
                           { value: 'ADMIN', label: 'Admin' }
                         ]}
                         statusColor="!p-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-black/20 text-slate-900 dark:text-white text-xs font-medium"
@@ -2330,6 +2332,7 @@ const UsersList = () => {
                                   { value: 'SALES_HEAD', label: 'Sales Head' },
                                   { value: 'ADMIN', label: 'Admin' },
                                   { value: 'WAREHOUSE', label: 'Warehouse' },
+                                  { value: 'BILLING_TEAM', label: 'Billing Team' },
                                   { value: 'BILLING', label: 'Billing' }
                                 ]}
                                 statusColor="!px-3 !py-2 !bg-white dark:!bg-slate-800 border border-slate-200 dark:border-white/10 rounded-xl text-xs text-slate-900 dark:text-white font-medium"
@@ -2568,6 +2571,7 @@ const UsersList = () => {
                         { value: 'SALES_HEAD', label: 'Sales Head' },
                         { value: 'ADMIN', label: 'Admin' },
                         { value: 'WAREHOUSE', label: 'Warehouse' },
+                        { value: 'BILLING_TEAM', label: 'Billing Team' },
                         { value: 'BILLING', label: 'Billing' }
                       ]}
                       statusColor="!px-3.5 !py-2.5 !bg-slate-50 dark:!bg-slate-800/80 border border-slate-200 dark:border-white/10 rounded-xl text-xs font-semibold text-slate-900 dark:text-white"

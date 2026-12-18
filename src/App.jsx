@@ -22,6 +22,7 @@ const Products = lazy(() => import('@/pages/products/Products'));
 const Brands = lazy(() => import('@/pages/brands/Brands'));
 const BrandRoutings = lazy(() => import('@/pages/brandRoutings/BrandRoutings'));
 const PurchaseOrders = lazy(() => import('@/pages/orders/PurchaseOrders'));
+const BillingQueue = lazy(() => import('@/pages/orders/BillingQueue'));
 const Reports = lazy(() => import('@/pages/common/Reports'));
 const Users = lazy(() => import('@/pages/users/Users'));
 const Profile = lazy(() => import('@/pages/common/Profile'));
@@ -68,6 +69,9 @@ function App() {
                         <Route path="/brandRoutings" element={<Navigate to="/brand-routings" replace />} />
                         <Route path="/brand-routing" element={<Navigate to="/brand-routings" replace />} />
                         <Route path="/purchase-orders" element={<PurchaseOrders />} />
+                        <Route path="/purchase-orders/billing" element={<BillingQueue />} />
+                        <Route path="/purchase-orders/billing-queue" element={<Navigate to="/purchase-orders/billing" replace />} />
+                        <Route path="/billing-queue" element={<Navigate to="/purchase-orders/billing" replace />} />
                         <Route path="/purchaseOrders" element={<Navigate to="/purchase-orders" replace />} />
                         <Route path="/orders" element={<Navigate to="/purchase-orders" replace />} />
                         <Route path="/reports" element={<Reports />} />

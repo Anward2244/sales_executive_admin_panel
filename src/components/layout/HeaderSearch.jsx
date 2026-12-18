@@ -13,7 +13,8 @@ import {
   getUsersApi, 
   getCompaniesApi, 
   getFirmsApi,
-  getPurchaseOrdersApi 
+  getPurchaseOrdersApi,
+  getBillingQueueApi 
 } from '@/api/axios';
 
 const extractList = (res, ...possibleKeys) => {
@@ -124,6 +125,7 @@ const HeaderSearch = () => {
       const canCompanies = isRouteAllowed('/companies', accessibleMenus, user.role);
       const canFirms = isRouteAllowed('/firms', accessibleMenus, user.role);
       const canOrders = isRouteAllowed('/purchase-orders', accessibleMenus, user.role);
+      const canBillingQueue = isRouteAllowed('/purchase-orders/billing', accessibleMenus, user.role);
 
       const [prodRes, catRes, userRes, compRes, firmRes, orderRes] = await Promise.all([
         canProducts ? getProductsApi().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
@@ -131,10 +133,15 @@ const HeaderSearch = () => {
         canUsers ? getUsersApi().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
         canCompanies ? getCompaniesApi().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
         canFirms ? getFirmsApi().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
-        canOrders ? getPurchaseOrdersApi().catch(() => ({ data: [] })) : Promise.resolve({ data: [] })
+        canOrders
+          ? getPurchaseOrdersApi().catch(() => ({ data: [] }))
+          : canBillingQueue
+            ? getBillingQueueApi().catch(() => ({ data: [] }))
+            : Promise.resolve({ data: [] })
       ]);
 
       const isAdminRole = String(user.role || '').toLowerCase() === 'admin';
+      const isBillingRole = ['billing', 'billing_team'].includes(String(user.role || '').toLowerCase());
       const myUserId = String(user._id || user.id || '');
       const rawProducts = extractList(prodRes, 'products');
       const rawCategories = extractList(catRes, 'categories');
@@ -146,7 +153,7 @@ const HeaderSearch = () => {
         users: extractList(userRes, 'users'),
         companies: extractList(compRes, 'companies'),
         firms: extractList(firmRes, 'firms'),
-        orders: isAdminRole
+        orders: (isAdminRole || isBillingRole)
           ? rawOrders
           : rawOrders.filter((o) => {
               const execId = o.salesExecutiveId?._id || o.salesExecutiveId?.id || o.salesExecutiveId || o.createdBy?._id || o.createdBy;
@@ -333,8 +340,10 @@ const HeaderSearch = () => {
         const text = `${o._id || ''} ${o.id || ''} ${o.poNumber || ''} ${o.orderNumber || ''} ${compName} ${firmName} ${repName} ${o.status || ''} ${itemsText}`.toLowerCase();
         return terms.every((term) => text.includes(term));
       });
+      const isBillingRole = ['billing', 'billing_team'].includes(String(user?.role || '').toLowerCase());
+      const orderTargetUrl = isBillingRole ? '/purchase-orders/billing' : '/purchase-orders';
       results = results.concat(matchedOrders.map((o) => {
-        const compName = typeof o.companyId === 'object' ? (o.companyId?.name || '') : '';
+        const compName = typeof o.companyId === 'object' ? (o.companyId?.name || '') : (o.companyName || '');
         const firmName = typeof o.firmId === 'object' ? (o.firmId?.firmName || '') : '';
         const poNum = o.poNumber || o.orderNumber || (o._id ? o._id.slice(-8).toUpperCase() : 'N/A');
         const entityLabel = compName || firmName || 'Purchase Order';
@@ -343,7 +352,7 @@ const HeaderSearch = () => {
           title: `PO #${poNum}`,
           subtitle: `Order • ${entityLabel} • ${o.status || 'PENDING'}${o.totalAmount ? ` • ₹${Number(o.totalAmount).toLocaleString()}` : ''}`,
           type: 'Order',
-          url: `/purchase-orders`,
+          url: orderTargetUrl,
           state: { orderId: o._id, poNumber: poNum }
         };
       }));

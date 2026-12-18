@@ -40,13 +40,16 @@ import {
   FiUsers,
   FiMaximize2,
   FiMinimize2,
-  FiUserX
+  FiUserX,
+  FiUploadCloud,
+  FiEdit2
 } from 'react-icons/fi';
 import {
   getPurchaseOrdersApi,
   createPurchaseOrderApi,
   getPurchaseOrderByIdApi,
   getPurchaseOrderPdfApi,
+  getPurchaseOrderInvoiceFileApi,
   approvePurchaseOrderApi,
   rejectPurchaseOrderApi,
   dispatchPurchaseOrderApi,
@@ -54,6 +57,8 @@ import {
   getFirmsApi,
   getProductsApi
 } from '@/api/axios';
+import InvoiceModal from '@/components/orders/InvoiceModal';
+import { getOrderInvoiceMeta, hasAttachedInvoice, openPoFilePreview } from '@/utils/poFilePreview';
 import { useAuth } from '@/context/AuthContext';
 import { useConfirm } from '@/context/ConfirmationContext';
 import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '@/utils/dateUtils';
@@ -70,6 +75,7 @@ const STATUS_TABS = [
   { key: 'all', label: 'All Orders' },
   { key: 'PENDING', label: 'Pending' },
   { key: 'APPROVED', label: 'Approved' },
+  { key: 'BILLED', label: 'Billed' },
   { key: 'DISPATCHED', label: 'Dispatched' },
   { key: 'REJECTED', label: 'Rejected' }
 ];
@@ -93,6 +99,7 @@ const PO_COLUMNS = [
   { id: 'items', label: 'Items' },
   { id: 'totalAmount', label: 'Total Amount' },
   { id: 'status', label: 'Status' },
+  { id: 'invoice', label: 'Invoice' },
   { id: 'email', label: 'Email' },
   { id: 'date', label: 'Date' },
   { id: 'actions', label: 'Actions', alwaysVisible: true }
@@ -106,6 +113,13 @@ const getStatusBadge = (status) => {
         icon: FiCheckCircle,
         className: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
         dot: 'bg-emerald-500'
+      };
+    case 'BILLED':
+      return {
+        label: 'Billed',
+        icon: FiFileText,
+        className: 'bg-violet-500/10 text-violet-600 dark:text-violet-400 border-violet-500/20',
+        dot: 'bg-violet-500'
       };
     case 'DISPATCHED':
       return {
@@ -263,6 +277,8 @@ const PurchaseOrders = () => {
   // Action Loading tracking
   const [actionLoadingId, setActionLoadingId] = useState(null);
   const [downloadingPdfId, setDownloadingPdfId] = useState(null);
+  const [downloadingInvoiceId, setDownloadingInvoiceId] = useState(null);
+  const [invoiceModalOrder, setInvoiceModalOrder] = useState(null);
 
   // Create Order Modal (POST /purchase-orders)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -736,78 +752,46 @@ const PurchaseOrders = () => {
   const handleDownloadPoPdf = async (order) => {
     const orderId = order?._id || order?.id;
     if (!orderId || downloadingPdfId === orderId) return;
-
     const poNum = order.poNumber || order.orderNumber || orderId;
-    const previewWindow = window.open('', '_blank');
-    if (previewWindow) {
-      previewWindow.opener = null;
-    }
-
-    const openUrlInTab = (targetUrl) => {
-      if (previewWindow && !previewWindow.closed) {
-        previewWindow.location.href = targetUrl;
-      } else {
-        const link = document.createElement('a');
-        link.href = targetUrl;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-      }
-    };
-
     setDownloadingPdfId(orderId);
     try {
-      const response = await getPurchaseOrderPdfApi(orderId);
-      const contentType = (response.headers?.['content-type'] || response.data?.type || '').toLowerCase();
-
-      if (contentType.includes('application/json') && response.data instanceof Blob) {
-        const text = await response.data.text();
-        const json = JSON.parse(text);
-        if (json?.success === false) {
-          throw new Error(json.message || 'Failed to generate Purchase Order PDF.');
-        }
-
-        const pdfUrl = json?.url || json?.pdfUrl || json?.data?.url || json?.data?.pdfUrl;
-        if (pdfUrl) {
-          openUrlInTab(pdfUrl);
-          toast.success(`Opened Purchase Order "${poNum}" PDF preview.`);
-          return;
-        }
-
-        throw new Error(json?.message || 'Unexpected PDF response format.');
-      }
-
-      const pdfBlob = response.data instanceof Blob
-        ? (response.data.type === 'application/pdf'
-          ? response.data
-          : new Blob([response.data], { type: 'application/pdf' }))
-        : new Blob([response.data], { type: 'application/pdf' });
-      const blobUrl = URL.createObjectURL(pdfBlob);
-      openUrlInTab(blobUrl);
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-      toast.success(`Opened Purchase Order "${poNum}" PDF preview.`);
-    } catch (err) {
-      if (previewWindow && !previewWindow.closed) {
-        previewWindow.close();
-      }
-      console.error('Preview PO PDF error:', err);
-      let message = err?.message || 'Failed to open Purchase Order PDF.';
-      if (err?.response?.data instanceof Blob) {
-        try {
-          const errText = await err.response.data.text();
-          const parsed = JSON.parse(errText);
-          if (parsed?.message) message = parsed.message;
-        } catch {
-          // ignore non-JSON blob errors
-        }
-      } else if (err?.response?.data?.message) {
-        message = err.response.data.message;
-      }
-      toast.error(message);
+      await openPoFilePreview({
+        fetchApi: getPurchaseOrderPdfApi,
+        orderId,
+        documentLabel: `Purchase Order "${poNum}" PDF`,
+        fallbackMime: 'application/pdf',
+        toast
+      });
     } finally {
       setDownloadingPdfId(null);
+    }
+  };
+
+  // 8. Preview / Download Attached PO Invoice File (GET /purchase-orders/{id}/invoice/file)
+  const handleDownloadInvoiceFile = async (order) => {
+    const orderId = order?._id || order?.id;
+    if (!orderId || downloadingInvoiceId === orderId) return;
+    const invMeta = getOrderInvoiceMeta(order);
+    const poNum = order.poNumber || order.orderNumber || orderId;
+    setDownloadingInvoiceId(orderId);
+    try {
+      await openPoFilePreview({
+        fetchApi: getPurchaseOrderInvoiceFileApi,
+        orderId,
+        documentLabel: invMeta?.invoiceNumber ? `Invoice "${invMeta.invoiceNumber}"` : `Invoice for ${poNum}`,
+        fallbackMime: invMeta?.mimeType || 'application/pdf',
+        toast
+      });
+    } finally {
+      setDownloadingInvoiceId(null);
+    }
+  };
+
+  const handleInvoiceSuccess = (updatedOrder) => {
+    if (!updatedOrder?._id) return;
+    setOrders((prev) => prev.map((o) => (o._id === updatedOrder._id ? { ...o, ...updatedOrder } : o)));
+    if (selectedOrder?._id === updatedOrder._id) {
+      setSelectedOrder((prev) => ({ ...(prev || {}), ...updatedOrder }));
     }
   };
 
@@ -888,6 +872,7 @@ const PurchaseOrders = () => {
   const stats = useMemo(() => {
     let pendingCount = 0;
     let approvedCount = 0;
+    let billedCount = 0;
     let dispatchedCount = 0;
     let rejectedCount = 0;
     let totalVal = 0;
@@ -896,6 +881,7 @@ const PurchaseOrders = () => {
       const st = (o.status || 'PENDING').toUpperCase();
       if (st === 'PENDING') pendingCount++;
       else if (st === 'APPROVED') approvedCount++;
+      else if (st === 'BILLED') billedCount++;
       else if (st === 'DISPATCHED') dispatchedCount++;
       else if (st === 'REJECTED') rejectedCount++;
 
@@ -907,6 +893,7 @@ const PurchaseOrders = () => {
       total: orders.length,
       pending: pendingCount,
       approved: approvedCount,
+      billed: billedCount,
       dispatched: dispatchedCount,
       rejected: rejectedCount,
       totalValue: totalVal
@@ -999,7 +986,7 @@ const PurchaseOrders = () => {
           orders: [],
           totalAmount: 0,
           totalUnits: 0,
-          statusCounts: { PENDING: 0, APPROVED: 0, DISPATCHED: 0, REJECTED: 0 }
+          statusCounts: { PENDING: 0, APPROVED: 0, BILLED: 0, DISPATCHED: 0, REJECTED: 0 }
         });
       }
 
@@ -1284,9 +1271,9 @@ const PurchaseOrders = () => {
   // Bulk Dispatch Execution
   const executeBulkDispatch = async () => {
     const selectedOrders = orders.filter((o) => selectedOrderIds.has(o._id));
-    const approvedOrders = selectedOrders.filter((o) => (o.status || '').toUpperCase() === 'APPROVED');
+    const approvedOrders = selectedOrders.filter((o) => ['APPROVED', 'BILLED'].includes((o.status || '').toUpperCase()));
     if (approvedOrders.length === 0) {
-      toast.error('Only orders in APPROVED status can be dispatched.');
+      toast.error('Only orders in APPROVED or BILLED status can be dispatched.');
       return;
     }
     setBulkActionModal(null);
@@ -1523,6 +1510,7 @@ const PurchaseOrders = () => {
                 { id: 'all', label: 'All Orders', count: stats.total },
                 { id: 'PENDING', label: 'Pending', count: stats.pending },
                 { id: 'APPROVED', label: 'Approved', count: stats.approved },
+                { id: 'BILLED', label: 'Billed', count: stats.billed },
                 { id: 'DISPATCHED', label: 'Dispatched', count: stats.dispatched },
                 { id: 'REJECTED', label: 'Rejected', count: stats.rejected }
               ]}
@@ -1690,6 +1678,7 @@ const PurchaseOrders = () => {
                     {isColVisible('items') && <th className={`${densityStyles.th} text-center`}>Items</th>}
                     {isColVisible('totalAmount') && <th className={`${densityStyles.th} text-right`}>Total Amount</th>}
                     {isColVisible('status') && <th className={`${densityStyles.th} text-center`}>Status</th>}
+                    {isColVisible('invoice') && <th className={`${densityStyles.th} text-center`}>Invoice</th>}
                     {isColVisible('email') && <th className={`${densityStyles.th} text-center`}>Email</th>}
                     {isColVisible('date') && <th className={`${densityStyles.th} text-center`}>Date</th>}
                     {isColVisible('actions') && <th className={`${densityStyles.th} text-center`}>Actions</th>}
@@ -1725,7 +1714,9 @@ const PurchaseOrders = () => {
                       const badge = getStatusBadge(status);
                       const BadgeIcon = badge.icon;
                       const isPending = status === 'PENDING';
-                      const isApproved = status === 'APPROVED';
+                      const isDispatchable = status === 'APPROVED' || status === 'BILLED';
+                      const canManageInvoice = isAdmin && ['APPROVED', 'BILLED', 'DISPATCHED'].includes(status);
+                      const invoiceMeta = getOrderInvoiceMeta(order);
 
                       return (
                         <tr
@@ -1940,6 +1931,40 @@ const PurchaseOrders = () => {
                             </td>
                           )}
 
+                          {/* Invoice */}
+                          {isColVisible('invoice') && (
+                            <td className={`${densityStyles.td} text-center`}>
+                              {invoiceMeta ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadInvoiceFile(order)}
+                                  disabled={downloadingInvoiceId === order._id}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/25 hover:bg-violet-500/20 cursor-pointer transition-colors disabled:opacity-50"
+                                  title="Preview / Download Invoice File (GET /invoice/file)"
+                                >
+                                  {downloadingInvoiceId === order._id ? (
+                                    <FiLoader className="animate-spin text-[10px]" />
+                                  ) : (
+                                    <FiFileText className="text-[10px]" />
+                                  )}
+                                  <span className="font-mono">{invoiceMeta.invoiceNumber || 'Attached'}</span>
+                                </button>
+                              ) : canManageInvoice ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setInvoiceModalOrder(order)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 hover:bg-amber-500/20 cursor-pointer transition-colors"
+                                  title="Upload Billing Invoice (POST /invoice)"
+                                >
+                                  <FiUploadCloud className="text-[10px]" />
+                                  <span>Pending</span>
+                                </button>
+                              ) : (
+                                <span className="text-slate-400 text-xs">-</span>
+                              )}
+                            </td>
+                          )}
+
                           {/* Email Status */}
                           {isColVisible('email') && (
                             <td className={`${densityStyles.td} text-center`}>
@@ -2009,6 +2034,35 @@ const PurchaseOrders = () => {
                                   <span>PDF</span>
                                 </button>
 
+                                {invoiceMeta && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDownloadInvoiceFile(order)}
+                                    disabled={downloadingInvoiceId === order._id}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 border border-emerald-200/60 dark:border-emerald-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
+                                    title="Preview / Download Invoice File (GET /invoice/file)"
+                                  >
+                                    {downloadingInvoiceId === order._id ? (
+                                      <FiLoader className="text-xs animate-spin" />
+                                    ) : (
+                                      <FiDownload size={12} />
+                                    )}
+                                    <span>Invoice</span>
+                                  </button>
+                                )}
+
+                                {canManageInvoice && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setInvoiceModalOrder(order)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-violet-600 dark:text-violet-400 bg-violet-50 hover:bg-violet-100 dark:bg-violet-500/10 dark:hover:bg-violet-500/20 border border-violet-200/60 dark:border-violet-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98]"
+                                    title={invoiceMeta ? 'Update Existing PO Invoice (PUT /invoice)' : 'Upload PO Invoice (POST /invoice)'}
+                                  >
+                                    {invoiceMeta ? <FiEdit2 size={12} /> : <FiUploadCloud size={12} />}
+                                    <span>{invoiceMeta ? 'Edit Inv' : 'Bill'}</span>
+                                  </button>
+                                )}
+
                                 {/* Admin Status Transitions */}
                                 {isAdmin && isPending && (
                                   <>
@@ -2042,7 +2096,7 @@ const PurchaseOrders = () => {
                                   </>
                                 )}
 
-                                {isAdmin && isApproved && (
+                                {isAdmin && isDispatchable && (
                                   /* Dispatch (PATCH /purchase-orders/{id}/dispatch) */
                                   <button
                                     type="button"
@@ -2184,6 +2238,11 @@ const PurchaseOrders = () => {
                                       {group.statusCounts.APPROVED > 0 && (
                                         <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 whitespace-nowrap">
                                           {group.statusCounts.APPROVED} Approved
+                                        </span>
+                                      )}
+                                      {group.statusCounts.BILLED > 0 && (
+                                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20 whitespace-nowrap">
+                                          {group.statusCounts.BILLED} Billed
                                         </span>
                                       )}
                                       {group.statusCounts.DISPATCHED > 0 && (
@@ -2559,6 +2618,83 @@ const PurchaseOrders = () => {
                     )}
                   </div>
 
+                  {/* Billing Invoice Card */}
+                  {(() => {
+                    const invMeta = getOrderInvoiceMeta(selectedOrder);
+                    const canEditInv =
+                      isAdmin && ['APPROVED', 'BILLED', 'DISPATCHED'].includes((selectedOrder.status || '').toUpperCase());
+                    if (!invMeta && !canEditInv) return null;
+                    return (
+                      <div className="p-4 rounded-2xl bg-violet-500/5 dark:bg-violet-500/10 border border-violet-500/20 text-xs mb-5">
+                        <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
+                          <span className="text-xs font-bold text-violet-700 dark:text-violet-300 uppercase tracking-wider flex items-center gap-1.5">
+                            <FiFileText /> Billing Invoice
+                          </span>
+                          <div className="flex items-center gap-2">
+                            {invMeta && (
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadInvoiceFile(selectedOrder)}
+                                disabled={downloadingInvoiceId === selectedOrder._id}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                {downloadingInvoiceId === selectedOrder._id ? (
+                                  <FiLoader className="animate-spin text-[11px]" />
+                                ) : (
+                                  <FiDownload size={11} />
+                                )}
+                                <span>Preview / Download</span>
+                              </button>
+                            )}
+                            {canEditInv && (
+                              <button
+                                type="button"
+                                onClick={() => setInvoiceModalOrder(selectedOrder)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                {invMeta ? <FiEdit2 size={11} /> : <FiUploadCloud size={11} />}
+                                <span>{invMeta ? 'Update Invoice' : 'Upload Invoice'}</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {invMeta ? (
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                            <div>
+                              <span className="text-slate-400 text-[10px] uppercase font-bold block">Invoice Number</span>
+                              <span className="font-mono font-bold text-slate-900 dark:text-white">
+                                {invMeta.invoiceNumber || '-'}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 text-[10px] uppercase font-bold block">Invoice Date</span>
+                              <span className="font-mono text-slate-800 dark:text-slate-200">
+                                {invMeta.invoiceDate ? formatDateDDMMYYYY(invMeta.invoiceDate) : '-'}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 text-[10px] uppercase font-bold block">Invoice Amount</span>
+                              <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                                {invMeta.invoiceAmount != null ? `₹${Number(invMeta.invoiceAmount).toLocaleString('en-IN')}` : '-'}
+                              </span>
+                            </div>
+                            {invMeta.remarks && (
+                              <div className="col-span-2 sm:col-span-3">
+                                <span className="text-slate-400 text-[10px] uppercase font-bold block">Billing Remarks</span>
+                                <span className="text-slate-700 dark:text-slate-300 italic">"{invMeta.remarks}"</span>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-slate-500 dark:text-slate-400">
+                            No invoice uploaded yet for this purchase order.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {/* Notification Email Status Card */}
                   <div className="p-4 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 text-xs mb-5">
                     <div className="flex items-center justify-between mb-2.5">
@@ -2822,6 +2958,22 @@ const PurchaseOrders = () => {
                       )}
                       <span>{downloadingPdfId === (selectedOrder._id || selectedOrder.id) ? 'Opening PDF...' : 'Preview PDF'}</span>
                     </button>
+                    {hasAttachedInvoice(selectedOrder) && (
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadInvoiceFile(selectedOrder)}
+                        disabled={downloadingInvoiceId === (selectedOrder._id || selectedOrder.id)}
+                        className="px-4 py-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold text-xs flex items-center gap-1.5 border border-emerald-500/20 cursor-pointer transition-colors disabled:opacity-50"
+                        title="Preview or Download Attached PO Invoice File"
+                      >
+                        {downloadingInvoiceId === (selectedOrder._id || selectedOrder.id) ? (
+                          <FiLoader className="text-xs animate-spin" />
+                        ) : (
+                          <FiDownload size={13} />
+                        )}
+                        <span>{downloadingInvoiceId === (selectedOrder._id || selectedOrder.id) ? 'Opening Invoice...' : 'View Invoice'}</span>
+                      </button>
+                    )}
                   </div>
 
                   {/* Workflow Buttons right in details */}
@@ -2851,7 +3003,18 @@ const PurchaseOrders = () => {
                         </>
                       )}
 
-                      {selectedOrder.status === 'APPROVED' && (
+                      {['APPROVED', 'BILLED', 'DISPATCHED'].includes((selectedOrder.status || '').toUpperCase()) && (
+                        <button
+                          type="button"
+                          onClick={() => setInvoiceModalOrder(selectedOrder)}
+                          className="px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-violet-600/20 cursor-pointer"
+                        >
+                          {hasAttachedInvoice(selectedOrder) ? <FiEdit2 size={13} /> : <FiUploadCloud size={13} />}
+                          <span>{hasAttachedInvoice(selectedOrder) ? 'Update Invoice' : 'Upload Invoice'}</span>
+                        </button>
+                      )}
+
+                      {(selectedOrder.status === 'APPROVED' || selectedOrder.status === 'BILLED') && (
                         <button
                           type="button"
                           onClick={() => {
@@ -3663,6 +3826,12 @@ const PurchaseOrders = () => {
           </div>,
           document.body
         )}
+      <InvoiceModal
+        isOpen={Boolean(invoiceModalOrder)}
+        order={invoiceModalOrder}
+        onClose={() => setInvoiceModalOrder(null)}
+        onSuccess={handleInvoiceSuccess}
+      />
     </div>
   );
 };

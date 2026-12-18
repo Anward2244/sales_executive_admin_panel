@@ -26,6 +26,12 @@ const STATUS_CONFIGS = {
     colorClass: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20',
     dotClass: 'bg-emerald-500'
   },
+  BILLED: {
+    label: 'Billed',
+    icon: FiCheck,
+    colorClass: 'bg-violet-500/10 text-violet-700 dark:text-violet-400 border-violet-500/20',
+    dotClass: 'bg-violet-500'
+  },
   DISPATCHED: {
     label: 'Dispatched',
     icon: FiTruck,
@@ -116,6 +122,11 @@ const STATUS_CONFIGS = {
     colorClass: 'bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20',
     dotClass: 'bg-blue-500'
   },
+  BILLING_TEAM: {
+    label: 'Billing Team',
+    colorClass: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20',
+    dotClass: 'bg-emerald-500'
+  },
   BILLING: {
     label: 'Billing',
     colorClass: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20',
@@ -132,6 +143,10 @@ const HEADER_STATUS_CONFIGS = {
   APPROVED: {
     colorClass: 'bg-emerald-500 text-emerald-100 border-emerald-400/40 shadow-xs backdrop-blur-xs',
     dotClass: 'bg-emerald-300'
+  },
+  BILLED: {
+    colorClass: 'bg-violet-500 text-violet-100 border-violet-400/40 shadow-xs backdrop-blur-xs',
+    dotClass: 'bg-violet-300'
   },
   ACTIVE: {
     colorClass: 'bg-emerald-500 text-emerald-100 border-emerald-400/40 shadow-xs backdrop-blur-xs',

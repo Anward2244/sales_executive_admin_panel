@@ -43,6 +43,7 @@ import { SkeletonPulse, TableRowSkeleton, ChartCardSkeleton, DonutChartSkeleton 
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
 import SalesExecutiveDashboard from './SalesExecutiveDashboard';
+import BillingDashboard from './BillingDashboard';
 import {
   getDashboardMetricsApi,
   getReportsApi,
@@ -2423,6 +2424,9 @@ const Dashboard = () => {
   const role = String(user?.role || '').toLowerCase();
   if (role === 'sales_executive') {
     return <SalesExecutiveDashboard />;
+  }
+  if (role === 'billing_team' || role === 'billing') {
+    return <BillingDashboard />;
   }
   return <AdminDashboard />;
 };

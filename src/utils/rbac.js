@@ -14,6 +14,9 @@ export const DEFAULT_ROLE_PERMISSIONS = {
   tsm: [
     'orders_view', 'customers_view'
   ],
+  billing_team: [
+    'orders_view', 'orders_manage', 'customers_view', 'ledgers_manage', 'invoices_upload'
+  ],
   billing: [
     'orders_view', 'orders_manage', 'customers_view', 'ledgers_manage', 'invoices_upload'
   ],
@@ -81,6 +84,8 @@ export const isRouteAllowed = (path, userMenus = [], userRole = '') => {
     checkPath = '/brand-routings';
   } else if (path.startsWith('/brands')) {
     checkPath = '/brands';
+  } else if (path.startsWith('/purchase-orders/billing')) {
+    checkPath = '/purchase-orders/billing';
   } else if (path.startsWith('/purchase-orders') || path.startsWith('/purchaseOrders') || path.startsWith('/orders')) {
     checkPath = '/purchase-orders';
   }

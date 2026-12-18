@@ -462,6 +462,8 @@ const Layout = () => {
 
   const getNotificationTargetPath = (item) => {
     if (!isPurchaseOrderNotification(item)) return '/notifications';
+    const isBillingRole = ['billing', 'billing_team'].includes(String(user?.role || '').toLowerCase());
+    const poBasePath = isBillingRole ? '/purchase-orders/billing' : '/purchase-orders';
     const targetId =
       item.relatedEntityId ||
       item.relatedEntity?._id ||
@@ -476,7 +478,7 @@ const Layout = () => {
       item.orderId ||
       null;
     if (targetId) {
-      return `/purchase-orders?orderId=${encodeURIComponent(targetId)}`;
+      return `${poBasePath}?orderId=${encodeURIComponent(targetId)}`;
     }
     const targetPoNum =
       item.poNumber ||
@@ -485,9 +487,9 @@ const Layout = () => {
       `${item.title || ''} ${item.message || ''}`.match(/\b(PO[-_A-Za-z0-9]+)\b/i)?.[1] ||
       null;
     if (targetPoNum) {
-      return `/purchase-orders?poNumber=${encodeURIComponent(targetPoNum)}`;
+      return `${poBasePath}?poNumber=${encodeURIComponent(targetPoNum)}`;
     }
-    return '/purchase-orders';
+    return poBasePath;
   };
 
   const getNotificationsList = () => {
