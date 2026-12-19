@@ -40,6 +40,7 @@ import {
   changeAdminPasswordApi,
   uploadAdminAvatarApi
 } from '@/api/axios';
+import { createFileDropHandlers } from '@/utils/fileDrop';
 import {
   PageHeader,
   SegmentedTabs,
@@ -160,6 +161,7 @@ const Profile = () => {
   const [isEditing, setIsEditing] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [isDraggingAvatar, setIsDraggingAvatar] = useState(false);
   const [imgError, setImgError] = useState(false);
 
   // Activity Tab Filters
@@ -259,8 +261,7 @@ const Profile = () => {
   }, []);
 
   // Avatar Upload Handler
-  const handleFileSelect = async (e) => {
-    const file = e.target.files?.[0];
+  const uploadAvatarFile = async (file) => {
     if (!file) return;
 
     // Validate size (max 10MB)
@@ -323,6 +324,11 @@ const Profile = () => {
         fileInputRef.current.value = '';
       }
     }
+  };
+
+  const handleFileSelect = (e) => {
+    const file = e.target.files?.[0];
+    uploadAvatarFile(file);
   };
 
   // Form Field Change Handler
@@ -520,7 +526,14 @@ const Profile = () => {
           {/* Avatar + Main Info */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 sm:gap-6">
             {/* Avatar with Camera upload button */}
-            <div className="relative shrink-0 group">
+            <div
+              {...createFileDropHandlers({
+                onFileDrop: uploadAvatarFile,
+                onDragChange: setIsDraggingAvatar,
+                disabled: uploadingAvatar
+              })}
+              className="relative shrink-0 group"
+            >
               <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden border-2 border-white dark:border-slate-800 shadow-xl bg-white flex items-center justify-center text-white text-3xl font-black">
                 {avatarUrl && !imgError ? (
                   <img
@@ -553,7 +566,11 @@ const Profile = () => {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploadingAvatar}
-                className="absolute inset-0 rounded-2xl bg-black/50 backdrop-blur-xs text-white opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1 cursor-pointer disabled:cursor-not-allowed"
+                className={`absolute inset-0 rounded-2xl bg-black/50 backdrop-blur-xs text-white transition-opacity flex flex-col items-center justify-center gap-1 cursor-pointer disabled:cursor-not-allowed ${
+                  isDraggingAvatar
+                    ? 'opacity-100 ring-2 ring-blue-500'
+                    : 'opacity-0 group-hover:opacity-100'
+                }`}
                 title="Change Avatar Image"
               >
                 {uploadingAvatar ? (

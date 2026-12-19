@@ -33,6 +33,7 @@ import {
 } from '@/api/axios';
 import CustomDropdown from '@/components/ui/CustomDropdown';
 import { INDIAN_STATES, parseLocationInput, isAllKeyword } from '@/utils/indianStates';
+import { createFileDropHandlers } from '@/utils/fileDrop';
 
 // Standard measurement units
 const COMMON_UNITS = ['PCS', 'SET', 'BOX', 'PAIR', 'KG', 'MTR', 'PKT', 'ROLL'];
@@ -1797,27 +1798,16 @@ const BulkProductImportModal = ({
   };
 
   // Drag & drop handlers
-  const handleDragOver = (e) => {
-    e.preventDefault();
-    setIsDragging(true);
-  };
-
-  const handleDragLeave = () => {
-    setIsDragging(false);
-  };
-
-  const handleDrop = (e) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      processUploadedFile(e.dataTransfer.files[0]);
-    }
-  };
+  const dropHandlers = createFileDropHandlers({
+    onFileDrop: processUploadedFile,
+    onDragChange: setIsDragging
+  });
 
   const handleFileInputChange = (e) => {
     if (e.target.files && e.target.files[0]) {
       processUploadedFile(e.target.files[0]);
     }
+    e.target.value = '';
   };
 
   // Row editing handlers
@@ -2536,9 +2526,7 @@ const BulkProductImportModal = ({
 
             {/* Drag and Drop Zone */}
             <div
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
+              {...dropHandlers}
               onClick={() => fileInputRef.current?.click()}
               className={`border-2 border-dashed rounded-3xl p-10 text-center cursor-pointer transition-all duration-200 flex flex-col items-center justify-center gap-3 ${
                 isDragging

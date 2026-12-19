@@ -11,6 +11,7 @@ import { bulkUploadFirmsApi, bulkUploadFirmsFileApi } from '@/api/axios';
 import { formatGSTIN, formatPhone, formatPincode } from '@/utils/formatters';
 import { validateEmail, validateGSTIN, validatePhone, validatePincode } from '@/utils/validators';
 import { useToast } from '@/context/ToastContext';
+import { createFileDropHandlers } from '@/utils/fileDrop';
 
 const createEmptyDealer = (companyCode = '', approvalStatus = 'PENDING') => ({
   dealerName: '',
@@ -888,19 +889,10 @@ const BulkFirmUploadModal = ({
               <div className="space-y-4">
                 {!selectedFile ? (
                   <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setIsDragging(true);
-                    }}
-                    onDragLeave={(e) => {
-                      e.preventDefault();
-                      setIsDragging(false);
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setIsDragging(false);
-                      validateAndSetFile(e.dataTransfer?.files?.[0]);
-                    }}
+                    {...createFileDropHandlers({
+                      onFileDrop: validateAndSetFile,
+                      onDragChange: setIsDragging
+                    })}
                     onClick={() => fileInputRef.current?.click()}
                     className={`border-2 border-dashed rounded-3xl p-10 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-3 ${
                       isDragging

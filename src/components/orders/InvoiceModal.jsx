@@ -16,6 +16,7 @@ import {
 } from '@/api/axios';
 import { getOrderInvoiceMeta } from '@/utils/poFilePreview';
 import { useToast } from '@/context/ToastContext';
+import { createFileDropHandlers } from '@/utils/fileDrop';
 
 const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024; // 15MB
 const ALLOWED_EXTENSIONS = ['.pdf', '.jpg', '.jpeg', '.png', '.webp'];
@@ -59,6 +60,7 @@ const InvoiceModalForm = ({ order, onClose, onSuccess }) => {
   const [selectedFile, setSelectedFile] = useState(null);
   const [fileUrl, setFileUrl] = useState(() => existingMeta?.fileUrl || '');
   const [submitting, setSubmitting] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState('');
 
   const poNum = order.poNumber || order.orderNumber || order._id;
@@ -297,7 +299,10 @@ const InvoiceModalForm = ({ order, onClose, onSuccess }) => {
                   ref={fileInputRef}
                   type="file"
                   accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
-                  onChange={(e) => validateAndSetFile(e.target.files?.[0])}
+                  onChange={(e) => {
+                    validateAndSetFile(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
                   disabled={submitting}
                   className="hidden"
                 />
@@ -327,13 +332,24 @@ const InvoiceModalForm = ({ order, onClose, onSuccess }) => {
                 ) : (
                   <button
                     type="button"
+                    {...createFileDropHandlers({
+                      onFileDrop: validateAndSetFile,
+                      onDragChange: setIsDragging,
+                      disabled: submitting
+                    })}
                     onClick={() => fileInputRef.current?.click()}
                     disabled={submitting}
-                    className="w-full p-5 rounded-2xl border-2 border-dashed border-slate-300 dark:border-white/15 hover:border-indigo-500/60 bg-slate-50/70 dark:bg-white/[0.02] flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer"
+                    className={`w-full p-5 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-1.5 text-center transition-all cursor-pointer ${
+                      isDragging
+                        ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/30 scale-[0.99]'
+                        : 'border-slate-300 dark:border-white/15 hover:border-indigo-500/60 bg-slate-50/70 dark:bg-white/[0.02]'
+                    }`}
                   >
                     <FiUploadCloud className="text-2xl text-indigo-500" />
                     <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                      {isEditMode ? 'Click to upload a replacement invoice file (optional)' : 'Click to upload invoice file'}
+                      {isEditMode
+                        ? 'Click or drag & drop a replacement invoice file (optional)'
+                        : 'Click or drag & drop invoice file'}
                     </span>
                     <span className="text-[11px] text-slate-400">
                       PDF, JPG, PNG, or WEBP • Max 15MB
