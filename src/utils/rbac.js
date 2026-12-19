@@ -109,7 +109,7 @@ export const filterAccessibleMenus = (allMenus = [], userPermissions = [], userR
 export const isRouteAllowed = (path, userMenus = [], userRole = '') => {
   const normalizedRole = String(userRole || '').toLowerCase();
   if (normalizedRole === 'admin') return true;
-  if (path === '/profile' || path === '/settings') return true;
+  if (path === '/profile') return true;
 
   let checkPath = path;
   if (path.startsWith('/users/permissions')) {

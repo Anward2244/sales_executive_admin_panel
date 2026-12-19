@@ -64,6 +64,7 @@ const Layout = () => {
     user?.email ||
     'Admin Account';
   const userRole = (user?.rawRole || user?.role || 'Administrator').replace(/_/g, ' ');
+  const isAdmin = String(user?.role || '').toLowerCase() === 'admin';
   const userInitial = (userName?.[0] || user?.email?.[0] || 'A').toUpperCase();
 
   useEffect(() => {
@@ -1136,13 +1137,15 @@ const Layout = () => {
                   >
                     View All Notifications &rarr;
                   </Link>
-                  <Link
-                    to="/settings"
-                    onClick={() => setIsNotificationsDropdownOpen(false)}
-                    className="text-slate-400 hover:text-slate-600 dark:hover:text-white"
-                  >
-                    Settings
-                  </Link>
+                  {isAdmin && (
+                    <Link
+                      to="/settings"
+                      onClick={() => setIsNotificationsDropdownOpen(false)}
+                      className="text-slate-400 hover:text-slate-600 dark:hover:text-white"
+                    >
+                      Settings
+                    </Link>
+                  )}
                 </div>
               </div>
             )}
@@ -1241,15 +1244,17 @@ const Layout = () => {
                 >
                   <FiUser className="mr-2" /> Profile
                 </Link>
-                <Link
-                  to="/settings"
-                  data-nav-menu="true"
-                  onClick={() => setIsProfileDropdownOpen(false)}
-                  className={`flex items-center px-4 py-2 text-sm transition-colors ${isDark ? 'text-slate-300 hover:bg-white/10 hover:text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                    }`}
-                >
-                  <FiSettings className="mr-2" /> Panel Settings
-                </Link>
+                {isAdmin && (
+                  <Link
+                    to="/settings"
+                    data-nav-menu="true"
+                    onClick={() => setIsProfileDropdownOpen(false)}
+                    className={`flex items-center px-4 py-2 text-sm transition-colors ${isDark ? 'text-slate-300 hover:bg-white/10 hover:text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      }`}
+                  >
+                    <FiSettings className="mr-2" /> Panel Settings
+                  </Link>
+                )}
                 <button
                   onClick={() => {
                     setIsProfileDropdownOpen(false);
@@ -1662,13 +1667,15 @@ const Layout = () => {
                           <p className="text-[10px] text-slate-500">Please enable notifications in your browser address bar settings.</p>
                         </div>
                       </div>
-                      <Link
-                        to="/settings"
-                        onClick={() => setIsNotificationsDropdownOpen(false)}
-                        className="px-2.5 py-1 text-[10px] font-bold bg-rose-500/20 hover:bg-rose-500/30 text-rose-600 border border-rose-500/30 rounded-xl transition-all cursor-pointer shrink-0"
-                      >
-                        Settings
-                      </Link>
+                      {isAdmin && (
+                        <Link
+                          to="/settings"
+                          onClick={() => setIsNotificationsDropdownOpen(false)}
+                          className="px-2.5 py-1 text-[10px] font-bold bg-rose-500/20 hover:bg-rose-500/30 text-rose-600 border border-rose-500/30 rounded-xl transition-all cursor-pointer shrink-0"
+                        >
+                          Settings
+                        </Link>
+                      )}
                     </div>
                   ) : (
                     <div className="mx-3 my-2 p-3 bg-gradient-to-r from-blue-600/20 via-indigo-600/20 to-blue-600/20 border border-blue-500/30 rounded-2xl flex items-center justify-between gap-3 shadow-inner">
@@ -1747,13 +1754,15 @@ const Layout = () => {
                     >
                       View All Notifications &rarr;
                     </Link>
-                    <Link
-                      to="/settings"
-                      onClick={() => setIsNotificationsDropdownOpen(false)}
-                      className="text-slate-400 hover:text-slate-600 dark:hover:text-white font-medium flex items-center gap-1 hover:underline transition-colors"
-                    >
-                      <FiSettings size={11} /> Settings
-                    </Link>
+                    {isAdmin && (
+                      <Link
+                        to="/settings"
+                        onClick={() => setIsNotificationsDropdownOpen(false)}
+                        className="text-slate-400 hover:text-slate-600 dark:hover:text-white font-medium flex items-center gap-1 hover:underline transition-colors"
+                      >
+                        <FiSettings size={11} /> Settings
+                      </Link>
+                    )}
                   </div>
                 </div>
               )}
@@ -1826,15 +1835,17 @@ const Layout = () => {
                   >
                     <FiUser className="mr-2.5 text-sm" /> Profile
                   </Link>
-                  <Link
-                    to="/settings"
-                    data-nav-menu="true"
-                    onClick={() => setIsProfileDropdownOpen(false)}
-                    className={`flex items-center px-4 py-2.5 text-xs sm:text-sm font-medium transition-colors ${isDark ? 'text-slate-300 hover:bg-white/10 hover:text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                      }`}
-                  >
-                    <FiSettings className="mr-2.5 text-sm" /> Panel Settings
-                  </Link>
+                  {isAdmin && (
+                    <Link
+                      to="/settings"
+                      data-nav-menu="true"
+                      onClick={() => setIsProfileDropdownOpen(false)}
+                      className={`flex items-center px-4 py-2.5 text-xs sm:text-sm font-medium transition-colors ${isDark ? 'text-slate-300 hover:bg-white/10 hover:text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                        }`}
+                    >
+                      <FiSettings className="mr-2.5 text-sm" /> Panel Settings
+                    </Link>
+                  )}
                   <div className={`my-1 border-t ${isDark ? 'border-white/10' : 'border-slate-100'}`} />
                   <button
                     onClick={() => {

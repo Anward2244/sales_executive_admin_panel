@@ -17,7 +17,8 @@ import {
   FiChevronDown, FiCopy, FiCalendar, FiClock, FiPhone,
   FiMail, FiEye, FiEyeOff, FiExternalLink, FiHash, FiBriefcase,
   FiLayers, FiUserCheck, FiUserX, FiShield, FiDownload, FiCheckCircle, FiXCircle,
-  FiEdit2, FiEdit3, FiPower, FiMapPin, FiChevronLeft, FiChevronRight, FiImage, FiTag, FiUsers, FiLogOut
+  FiEdit2, FiEdit3, FiPower, FiMapPin, FiChevronLeft, FiChevronRight, FiImage, FiTag, FiUsers, FiLogOut,
+  FiSmartphone, FiBell, FiBellOff
 } from 'react-icons/fi';
 import { useOutletContext, useNavigate, useSearchParams, useParams } from 'react-router-dom';
 import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '@/utils/dateUtils';
@@ -42,7 +43,9 @@ const USER_COLUMNS = [
   { id: 'role', label: 'Role' },
   { id: 'assignedCompanies', label: 'Companies' },
   { id: 'status', label: 'Status' },
+  { id: 'pushStatus', label: 'Push & Device' },
   { id: 'lastLoginAt', label: 'Last Login' },
+  { id: 'lastAppActiveAt', label: 'Last App Active' },
   { id: 'createdAt', label: 'Created At' },
   { id: 'actions', label: 'Actions', alwaysVisible: true }
 ];
@@ -119,6 +122,7 @@ const UsersList = () => {
 
   const selectedRole = searchParams.get('role') || '';
   const selectedStatus = searchParams.get('status') || '';
+  const selectedPushFilter = searchParams.get('push') || '';
   const sortKey = searchParams.get('sortKey') || 'createdAt';
   const sortOrder = searchParams.get('sortOrder') || 'desc';
   const userTab = searchParams.get('tab') || 'all';
@@ -189,6 +193,7 @@ const UsersList = () => {
       prev.delete('userId');
       prev.delete('role');
       prev.delete('status');
+      prev.delete('push');
       prev.delete('sortKey');
       prev.delete('sortOrder');
       prev.delete('tab');
@@ -310,6 +315,14 @@ const UsersList = () => {
         }
       }
 
+      // Push Notification Filter
+      if (selectedPushFilter === 'enabled' && !user.pushNotificationEnabled) {
+        return false;
+      }
+      if (selectedPushFilter === 'disabled' && Boolean(user.pushNotificationEnabled)) {
+        return false;
+      }
+
       // Search Query
       if (term) {
         const fullName = getUserFullName(user).toLowerCase();
@@ -322,6 +335,8 @@ const UsersList = () => {
         const role = (user.role || '').toLowerCase();
         const statusText = user.isActive ? 'active' : 'inactive';
         const reportingManager = (user.reportingManager || '').toLowerCase();
+        const devicePlatform = (user.devicePlatform || '').toLowerCase();
+        const pushPermission = (user.pushPermissionStatus || '').toLowerCase();
         const assignedCompaniesMatch = Array.isArray(user.assignedCompanyIds) &&
           user.assignedCompanyIds.some(cid => String(cid).toLowerCase().includes(term));
 
@@ -337,6 +352,8 @@ const UsersList = () => {
           role.includes(term) ||
           statusText.includes(term) ||
           reportingManager.includes(term) ||
+          devicePlatform.includes(term) ||
+          pushPermission.includes(term) ||
           assignedCompaniesMatch ||
           createdAtStr.includes(term);
 
@@ -345,7 +362,7 @@ const UsersList = () => {
 
       return true;
     });
-  }, [tabFilteredUsers, selectedRole, selectedStatus, searchTerm]);
+  }, [tabFilteredUsers, selectedRole, selectedStatus, selectedPushFilter, searchTerm]);
 
   // Sorting
   const sortedUsers = useMemo(() => {
@@ -362,7 +379,7 @@ const UsersList = () => {
       } else if (sortKey === 'assignedCompanies') {
         aVal = Array.isArray(a.assignedCompanyIds) ? a.assignedCompanyIds.length : 0;
         bVal = Array.isArray(b.assignedCompanyIds) ? b.assignedCompanyIds.length : 0;
-      } else if (sortKey === 'createdAt' || sortKey === 'updatedAt' || sortKey === 'lastLoginAt') {
+      } else if (sortKey === 'createdAt' || sortKey === 'updatedAt' || sortKey === 'lastLoginAt' || sortKey === 'lastAppActiveAt' || sortKey === 'lastPushTokenAt') {
         aVal = aVal ? new Date(aVal).getTime() : 0;
         bVal = bVal ? new Date(bVal).getTime() : 0;
       } else if (typeof aVal === 'string') {
@@ -503,6 +520,7 @@ const UsersList = () => {
       const fetched = res.data?.data || res.data;
       if (fetched && typeof fetched === 'object' && fetched._id) {
         setDrawerUser((prev) => (prev && prev._id === user._id ? { ...prev, ...fetched } : fetched));
+        setUsers((prev) => prev.map((u) => (u._id === fetched._id ? { ...u, ...fetched } : u)));
         setDrawerEditForm({
           firstName: fetched.firstName || '',
           lastName: fetched.lastName || '',
@@ -1301,6 +1319,28 @@ const UsersList = () => {
                 />
               </div>
 
+              <div className="flex-1 sm:flex-initial sm:min-w-[130px]">
+                <CustomDropdown
+                  value={selectedPushFilter}
+                  onChange={(val) => handleFilterChange('push', val)}
+                  options={[
+                    { value: '', label: 'All Push States' },
+                    { value: 'enabled', label: 'Push Enabled' },
+                    { value: 'disabled', label: 'Push Disabled' }
+                  ]}
+                  triggerLabel={
+                    selectedPushFilter === 'enabled'
+                      ? 'Push: Enabled'
+                      : selectedPushFilter === 'disabled'
+                        ? 'Push: Disabled'
+                        : 'All Push'
+                  }
+                  statusColor={`!px-3 !py-1.5 text-xs rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-black/20 font-bold ${
+                    selectedPushFilter ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-300'
+                  }`}
+                />
+              </div>
+
               {/* Desktop-only Bulk Operations button */}
               <button
                 type="button"
@@ -1364,7 +1404,7 @@ const UsersList = () => {
         </div>
 
         {/* Active Filter Chips */}
-        {(Boolean(searchTerm) || Boolean(selectedRole) || (Boolean(selectedStatus) && selectedStatus !== 'all')) && (
+        {(Boolean(searchTerm) || Boolean(selectedRole) || (Boolean(selectedStatus) && selectedStatus !== 'all') || Boolean(selectedPushFilter)) && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-50/80 dark:bg-slate-900/60 rounded-xl border border-slate-200/80 dark:border-white/10 text-xs">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-slate-500 font-semibold mr-1">Active filters:</span>
@@ -1405,6 +1445,19 @@ const UsersList = () => {
                     onClick={() => handleFilterChange('status', '')}
                     className="hover:text-blue-900 dark:hover:text-blue-100 cursor-pointer ml-0.5"
                     title="Clear status filter"
+                  >
+                    <FiX className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+              {selectedPushFilter && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                  Push: {selectedPushFilter === 'enabled' ? 'Enabled' : 'Disabled'}
+                  <button
+                    type="button"
+                    onClick={() => handleFilterChange('push', '')}
+                    className="hover:text-emerald-900 dark:hover:text-emerald-100 cursor-pointer ml-0.5"
+                    title="Clear push filter"
                   >
                     <FiX className="w-3 h-3" />
                   </button>
@@ -1547,6 +1600,11 @@ const UsersList = () => {
                       <th className={`p-4 font-bold text-center ${densityStyles.th}`}>Status</th>
                     )}
 
+                    {/* Push & Device */}
+                    {isColVisible('pushStatus') && (
+                      <th className={`p-4 font-bold text-center ${densityStyles.th}`}>Push &amp; Device</th>
+                    )}
+
                     {/* Last Login */}
                     {isColVisible('lastLoginAt') && (
                       <th
@@ -1556,6 +1614,23 @@ const UsersList = () => {
                         <div className="flex items-center justify-center gap-1.5">
                           <span className={sortKey === 'lastLoginAt' ? 'text-blue-600 dark:text-blue-400 font-extrabold' : ''}>Last Login</span>
                           {sortKey === 'lastLoginAt' ? (
+                            sortOrder === 'asc' ? <span className="text-blue-600 dark:text-blue-400">▲</span> : <span className="text-blue-600 dark:text-blue-400">▼</span>
+                          ) : (
+                            <span className="text-slate-400 dark:text-slate-500">⇅</span>
+                          )}
+                        </div>
+                      </th>
+                    )}
+
+                    {/* Last App Active */}
+                    {isColVisible('lastAppActiveAt') && (
+                      <th
+                        onClick={() => handleSortChange('lastAppActiveAt')}
+                        className={`p-4 font-bold text-center cursor-pointer select-none hover:text-slate-900 dark:hover:text-white transition-colors ${densityStyles.th}`}
+                      >
+                        <div className="flex items-center justify-center gap-1.5">
+                          <span className={sortKey === 'lastAppActiveAt' ? 'text-blue-600 dark:text-blue-400 font-extrabold' : ''}>Last App Active</span>
+                          {sortKey === 'lastAppActiveAt' ? (
                             sortOrder === 'asc' ? <span className="text-blue-600 dark:text-blue-400">▲</span> : <span className="text-blue-600 dark:text-blue-400">▼</span>
                           ) : (
                             <span className="text-slate-400 dark:text-slate-500">⇅</span>
@@ -1661,7 +1736,15 @@ const UsersList = () => {
                           {/* Email */}
                           {isColVisible('email') && (
                             <td className={`p-4 text-slate-700 dark:text-slate-300 ${densityStyles.td}`}>
-                              <GmailLink email={user.email} />
+                              <div className="flex items-center gap-1.5">
+                                <GmailLink email={user.email} />
+                                {user.isEmailVerified && (
+                                  <FiCheckCircle
+                                    className="text-emerald-500 shrink-0 text-xs"
+                                    title="Email Verified"
+                                  />
+                                )}
+                              </div>
                             </td>
                           )}
 
@@ -1721,6 +1804,29 @@ const UsersList = () => {
                             </td>
                           )}
 
+                          {/* Push & Device */}
+                          {isColVisible('pushStatus') && (
+                            <td className={`p-4 text-center ${densityStyles.td}`}>
+                              <div className="flex flex-col items-center gap-1">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
+                                    user.pushNotificationEnabled
+                                      ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                                      : 'bg-slate-500/10 text-slate-500 dark:text-slate-400 border-slate-500/20'
+                                  }`}
+                                  title={`Permission: ${user.pushPermissionStatus || 'UNKNOWN'}`}
+                                >
+                                  {user.pushNotificationEnabled ? <FiBell size={10} /> : <FiBellOff size={10} />}
+                                  <span>{user.pushNotificationEnabled ? 'Enabled' : 'Disabled'}</span>
+                                </span>
+                                <span className="text-[10px] font-mono uppercase text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                                  <FiSmartphone size={10} />
+                                  <span>{user.devicePlatform || 'unknown'}</span>
+                                </span>
+                              </div>
+                            </td>
+                          )}
+
                           {/* Last Login */}
                           {isColVisible('lastLoginAt') && (
                             <td className={`p-4 text-center font-medium ${densityStyles.td}`}>
@@ -1736,6 +1842,25 @@ const UsersList = () => {
                                 </div>
                               ) : (
                                 <span className="text-slate-400 dark:text-slate-500 text-xs font-mono">Never</span>
+                              )}
+                            </td>
+                          )}
+
+                          {/* Last App Active */}
+                          {isColVisible('lastAppActiveAt') && (
+                            <td className={`p-4 text-center font-medium ${densityStyles.td}`}>
+                              {user.lastAppActiveAt ? (
+                                <div className="flex flex-col items-center">
+                                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1">
+                                    <FiSmartphone className="text-emerald-600 dark:text-emerald-400 text-[11px]" />
+                                    {formatRelativeTime(user.lastAppActiveAt)}
+                                  </span>
+                                  <span className="text-[10px] text-slate-400 font-mono mt-0.5" title={new Date(user.lastAppActiveAt).toLocaleString()}>
+                                    {formatDateDDMMYYYY(user.lastAppActiveAt)}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-400 dark:text-slate-500 text-xs font-mono">-</span>
                               )}
                             </td>
                           )}
@@ -2375,14 +2500,26 @@ const UsersList = () => {
 
                             <div>
                               <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Account Status</p>
-                              <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-bold ${
-                                drawerUser.isActive !== false
-                                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                                  : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
-                              }`}>
-                                <span className={`w-1.5 h-1.5 rounded-full ${drawerUser.isActive !== false ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                                {drawerUser.isActive !== false ? 'Active Account' : 'Deactivated'}
-                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-bold ${
+                                  drawerUser.isActive !== false
+                                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                                    : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
+                                }`}>
+                                  <span className={`w-1.5 h-1.5 rounded-full ${drawerUser.isActive !== false ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                                  {drawerUser.isActive !== false ? 'Active Account' : 'Deactivated'}
+                                </span>
+                                {drawerUser.isEmailVerified !== undefined && (
+                                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                                    drawerUser.isEmailVerified
+                                      ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20'
+                                      : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                                  }`}>
+                                    {drawerUser.isEmailVerified ? <FiCheckCircle size={11} /> : <FiAlertCircle size={11} />}
+                                    {drawerUser.isEmailVerified ? 'Email Verified' : 'Unverified'}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -2496,6 +2633,69 @@ const UsersList = () => {
                           )}
                         </div>
 
+                        {/* Device & Push Notifications Card */}
+                        <div className="bg-slate-50/80 dark:bg-white/[0.03] p-5 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-3">
+                          <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-2">
+                            <FiSmartphone className="text-blue-500" />
+                            <span>Device &amp; Push Notifications</span>
+                          </h3>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <div className="p-3 bg-white dark:bg-slate-800/80 rounded-xl border border-slate-200/60 dark:border-white/5">
+                              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Device Platform</span>
+                              <p className="text-slate-900 dark:text-white font-bold text-xs mt-1 uppercase font-mono">
+                                {drawerUser.devicePlatform || 'unknown'}
+                              </p>
+                            </div>
+
+                            <div className="p-3 bg-white dark:bg-slate-800/80 rounded-xl border border-slate-200/60 dark:border-white/5">
+                              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Push Status</span>
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold mt-1 border ${
+                                drawerUser.pushNotificationEnabled
+                                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                                  : 'bg-slate-500/10 text-slate-500 dark:text-slate-400 border-slate-500/20'
+                              }`}>
+                                {drawerUser.pushNotificationEnabled ? <FiBell size={11} /> : <FiBellOff size={11} />}
+                                {drawerUser.pushNotificationEnabled ? 'Enabled' : 'Disabled'}
+                              </span>
+                            </div>
+
+                            <div className="p-3 bg-white dark:bg-slate-800/80 rounded-xl border border-slate-200/60 dark:border-white/5">
+                              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Push Permission</span>
+                              <p className="text-slate-900 dark:text-white font-bold text-xs mt-1 font-mono">
+                                {drawerUser.pushPermissionStatus || 'UNKNOWN'}
+                              </p>
+                            </div>
+
+                            <div className="p-3 bg-white dark:bg-slate-800/80 rounded-xl border border-slate-200/60 dark:border-white/5">
+                              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Last Push Token</span>
+                              <p className="text-slate-900 dark:text-white font-semibold text-xs mt-1 font-mono">
+                                {drawerUser.lastPushTokenAt ? formatDateTimeDDMMYYYY(drawerUser.lastPushTokenAt) : 'Never'}
+                              </p>
+                              {drawerUser.lastPushTokenAt && (
+                                <span className="text-[10px] text-slate-400 font-medium block mt-0.5">
+                                  {formatRelativeTime(drawerUser.lastPushTokenAt)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {drawerUser.forceLoggedOutAt && (
+                            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400 font-semibold">
+                                <FiLogOut className="shrink-0" />
+                                <span>
+                                  Force Logged Out {formatRelativeTime(drawerUser.forceLoggedOutAt)}
+                                  {drawerUser.forceLoggedOutReason ? ` — ${drawerUser.forceLoggedOutReason}` : ''}
+                                </span>
+                              </div>
+                              <span className="text-[10px] font-mono text-rose-500/80">
+                                {formatDateTimeDDMMYYYY(drawerUser.forceLoggedOutAt)}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
                         {/* Timestamps & Activity Card */}
                         <div className="bg-slate-50/80 dark:bg-white/[0.03] p-5 rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-3">
                           <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-2">
@@ -2503,7 +2703,7 @@ const UsersList = () => {
                             <span>Timestamps & Activity</span>
                           </h3>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                             <div className="p-3 bg-white dark:bg-slate-800/80 rounded-xl border border-slate-200/60 dark:border-white/5">
                               <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Created Date</span>
                               <p className="text-slate-900 dark:text-white font-semibold text-xs mt-1 font-mono">
@@ -2532,6 +2732,18 @@ const UsersList = () => {
                               <span className="text-[10px] text-slate-400 font-medium block mt-0.5">
                                 {formatRelativeTime(drawerUser.lastLoginAt)}
                               </span>
+                            </div>
+
+                            <div className="p-3 bg-white dark:bg-slate-800/80 rounded-xl border border-slate-200/60 dark:border-white/5">
+                              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Last App Active</span>
+                              <p className="text-slate-900 dark:text-white font-semibold text-xs mt-1 font-mono">
+                                {drawerUser.lastAppActiveAt ? formatDateTimeDDMMYYYY(drawerUser.lastAppActiveAt) : 'Never'}
+                              </p>
+                              {drawerUser.lastAppActiveAt && (
+                                <span className="text-[10px] text-slate-400 font-medium block mt-0.5">
+                                  {formatRelativeTime(drawerUser.lastAppActiveAt)}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>

@@ -49,6 +49,141 @@ import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '@/utils/dateUtils';
 import { useToast } from '@/context/ToastContext';
 import { getPollingInterval, isPollingEnabled } from '@/utils/browserNotifications';
 
+const parseOptionalBoolean = (value) => {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return value > 0;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (['true', '1', 'yes', 'enabled', 'active'].includes(normalized)) return true;
+    if (['false', '0', 'no', 'disabled', 'inactive'].includes(normalized)) return false;
+  }
+  return undefined;
+};
+
+/**
+ * Normalize a user device status record from /notifications/admin/devices-status,
+ * supporting both flat and nested device/push subdocuments.
+ */
+const normalizeDeviceUser = (du = {}, activePushFilter = 'all') => {
+  const deviceList = Array.isArray(du.devices)
+    ? du.devices
+    : Array.isArray(du.deviceStatuses)
+      ? du.deviceStatuses
+      : [];
+  const primaryDevice =
+    du.deviceStatus ||
+    du.deviceInfo ||
+    du.device ||
+    du.pushStatus ||
+    du.notificationStatus ||
+    du.lastDevice ||
+    deviceList.find((d) => d?.pushEnabled || d?.isPushEnabled || d?.fcmToken) ||
+    deviceList[0] ||
+    {};
+
+  const permissionStatus =
+    du.permissionStatus ??
+    du.pushPermissionStatus ??
+    du.permission ??
+    du.notificationPermission ??
+    primaryDevice.permissionStatus ??
+    primaryDevice.pushPermissionStatus ??
+    primaryDevice.permission ??
+    primaryDevice.notificationPermission ??
+    null;
+
+  const deviceType =
+    du.deviceType ??
+    du.devicePlatform ??
+    du.platform ??
+    du.os ??
+    primaryDevice.deviceType ??
+    primaryDevice.devicePlatform ??
+    primaryDevice.platform ??
+    primaryDevice.os ??
+    null;
+
+  const deviceModel =
+    du.deviceModel ??
+    du.model ??
+    du.deviceName ??
+    primaryDevice.deviceModel ??
+    primaryDevice.model ??
+    primaryDevice.deviceName ??
+    null;
+
+  const appVersion =
+    du.appVersion ??
+    du.version ??
+    primaryDevice.appVersion ??
+    primaryDevice.version ??
+    null;
+
+  const buildNumber =
+    du.buildNumber ??
+    du.build ??
+    primaryDevice.buildNumber ??
+    primaryDevice.build ??
+    null;
+
+  const rawPushValues = [
+    du.pushEnabled,
+    du.isPushEnabled,
+    du.pushNotificationEnabled,
+    du.pushNotificationsEnabled,
+    du.notificationsEnabled,
+    du.hasPushEnabled,
+    primaryDevice.pushEnabled,
+    primaryDevice.isPushEnabled,
+    primaryDevice.pushNotificationEnabled,
+    primaryDevice.pushNotificationsEnabled,
+    primaryDevice.notificationsEnabled,
+    primaryDevice.enabled
+  ];
+
+  let pushEnabled;
+  for (const candidate of rawPushValues) {
+    const parsed = parseOptionalBoolean(candidate);
+    if (parsed !== undefined) {
+      pushEnabled = parsed;
+      break;
+    }
+  }
+
+  if (pushEnabled === undefined) {
+    const activeTokenCount = Number(
+      du.activeTokens ?? du.activeTokenCount ?? du.tokenCount ?? primaryDevice.activeTokens ?? 0
+    );
+    const hasToken =
+      Boolean(du.hasFcmToken || du.fcmToken || primaryDevice.fcmToken) ||
+      (Array.isArray(du.fcmTokens) && du.fcmTokens.length > 0) ||
+      (Array.isArray(primaryDevice.fcmTokens) && primaryDevice.fcmTokens.length > 0) ||
+      activeTokenCount > 0;
+
+    if (hasToken) {
+      pushEnabled = true;
+    } else if (typeof permissionStatus === 'string' && permissionStatus.trim()) {
+      const normalizedPerm = permissionStatus.trim().toUpperCase();
+      pushEnabled = normalizedPerm === 'GRANTED' || normalizedPerm === 'AUTHORIZED';
+    } else if (activePushFilter === 'true') {
+      pushEnabled = true;
+    } else if (activePushFilter === 'false') {
+      pushEnabled = false;
+    } else {
+      pushEnabled = false;
+    }
+  }
+
+  return {
+    pushEnabled,
+    permissionStatus,
+    deviceType,
+    deviceModel,
+    appVersion,
+    buildNumber
+  };
+};
+
 const Notifications = () => {
   const navigate = useNavigate();
   const searchInputRef = useRef(null);
@@ -1130,6 +1265,7 @@ const Notifications = () => {
                       const uid = du._id || du.userId || idx;
                       const fullName =
                         [du.firstName, du.lastName].filter(Boolean).join(' ') || du.name || du.email || 'User';
+                      const normalizedDevice = normalizeDeviceUser(du, devicesPushFilter);
                       return (
                         <tr key={uid} className="hover:bg-slate-50/80 dark:hover:bg-white/[0.03]">
                           <td className="px-4 py-3">
@@ -1139,28 +1275,28 @@ const Notifications = () => {
                           <td className="px-4 py-3">
                             <span
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
-                                du.pushEnabled
+                                normalizedDevice.pushEnabled
                                   ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
                                   : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
                               }`}
                             >
-                              {du.pushEnabled ? 'Enabled' : 'Disabled'}
+                              {normalizedDevice.pushEnabled ? 'Enabled' : 'Disabled'}
                             </span>
                           </td>
                           <td className="px-4 py-3 font-mono text-[11px] text-slate-600 dark:text-slate-300">
-                            {du.permissionStatus || '-'}
+                            {normalizedDevice.permissionStatus || '-'}
                           </td>
                           <td className="px-4 py-3">
                             <span className="font-bold uppercase text-[11px] text-slate-800 dark:text-slate-200">
-                              {du.deviceType || du.platform || 'unknown'}
+                              {normalizedDevice.deviceType || 'unknown'}
                             </span>
-                            {du.deviceModel && (
-                              <span className="text-[11px] text-slate-500 block">{du.deviceModel}</span>
+                            {normalizedDevice.deviceModel && (
+                              <span className="text-[11px] text-slate-500 block">{normalizedDevice.deviceModel}</span>
                             )}
                           </td>
                           <td className="px-4 py-3 font-mono text-[11px] text-slate-700 dark:text-slate-300">
-                            {du.appVersion ? `v${du.appVersion}` : 'Unknown'}
-                            {du.buildNumber ? ` (${du.buildNumber})` : ''}
+                            {normalizedDevice.appVersion ? `v${normalizedDevice.appVersion}` : 'Unknown'}
+                            {normalizedDevice.buildNumber ? ` (${normalizedDevice.buildNumber})` : ''}
                           </td>
                           <td className="px-4 py-3 text-right">
                             {du._id || du.userId ? (

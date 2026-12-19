@@ -123,7 +123,7 @@ const PAGES = {
     path: '/settings',
     name: 'Settings',
     icon: FiSettings,
-    roles: ['admin', 'sales_executive', 'billing_team', 'billing', 'procurement_team', 'sales_head', 'tsm', 'warehouse'],
+    adminOnly: true,
   },
 };
 
