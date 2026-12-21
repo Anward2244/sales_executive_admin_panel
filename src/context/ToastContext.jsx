@@ -119,7 +119,7 @@ const ToastItem = ({ toast, onDismiss }) => {
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       role="alert"
-      className={`pointer-events-auto relative overflow-hidden rounded-2xl border ${config.border} bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl shadow-xl ${config.glow} transition-all duration-300 animate-in fade-in slide-in-from-top-3 flex flex-col p-3.5 sm:p-4 text-slate-800 dark:text-slate-100 min-w-[280px] max-w-sm sm:max-w-md w-full`}
+      className={`pointer-events-auto relative overflow-hidden rounded-2xl border ${config.border} bg-white/30 dark:bg-slate-900/50 backdrop-blur-xl shadow-xl ${config.glow} transition-all duration-300 animate-in fade-in slide-in-from-top-3 flex flex-col p-3.5 sm:p-4 text-slate-800 dark:text-slate-100 min-w-[280px] max-w-sm sm:max-w-md w-full`}
     >
       <div className="flex items-start gap-3">
         <div className={`p-2 rounded-xl shrink-0 ${config.bg}`}>

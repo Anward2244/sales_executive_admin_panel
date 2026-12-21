@@ -2621,11 +2621,11 @@ const FirmOnboarding = () => {
       {docPreviewModal.isOpen &&
         createPortal(
           <div
-            className="fixed inset-0 z-[10002] flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200"
+            className="fixed inset-0 z-[10002] flex items-center justify-center p-3 sm:p-6 dark:bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200"
             onClick={() => setDocPreviewModal({ isOpen: false, title: '', url: '' })}
           >
             <div
-              className="relative max-w-3xl w-full bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200"
+              className="relative max-w-3xl w-full bg-white/40 dark:bg-slate-900/50 border border-slate-200/80 dark:border-white/10 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Modal Header */}

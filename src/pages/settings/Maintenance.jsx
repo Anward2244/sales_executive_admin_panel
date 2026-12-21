@@ -22,6 +22,8 @@ import {
 } from '@/api/axios';
 import PageHeader from '@/components/ui/PageHeader';
 import Card from '@/components/ui/Card';
+import CustomDatePicker from '@/components/ui/CustomDatePicker';
+import CustomTimePicker from '@/components/ui/CustomTimePicker';
 import { useToast } from '@/context/ToastContext';
 import { useConfirm } from '@/context/ConfirmationContext';
 import { formatDateTimeDDMMYYYY } from '@/utils/dateUtils';
@@ -359,10 +361,10 @@ const Maintenance = () => {
         <form id="maintenanceConfigForm" onSubmit={handleSave} className="space-y-5 text-xs">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* 1. Maintenance Mode Control */}
-            <Card className="p-5 bg-white/75 dark:bg-slate-900/65 border border-slate-200/80 dark:border-white/10 space-y-4">
+            <Card className="p-5 bg-white/80 dark:bg-slate-900/65 border border-slate-200/80 dark:border-white/10 space-y-4">
               <div className="flex items-center justify-between border-b border-slate-200/70 dark:border-white/10 pb-3">
                 <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                  <div className="p-2 rounded-xl kpi-icon-amber text-amber-600 dark:text-amber-400">
                     <FiShield size={16} />
                   </div>
                   <div>
@@ -458,20 +460,47 @@ const Maintenance = () => {
                     )}
                   </div>
                 </div>
-                <input
-                  type="datetime-local"
-                  value={form.maintenanceEndsAt}
-                  onChange={(e) => setForm((p) => ({ ...p, maintenanceEndsAt: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-black/20 border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <CustomDatePicker
+                    label="Date"
+                    align="left"
+                    value={form.maintenanceEndsAt ? form.maintenanceEndsAt.split('T')[0] || '' : ''}
+                    onChange={(newDate) => {
+                      setForm((prev) => {
+                        const existingTime = prev.maintenanceEndsAt ? prev.maintenanceEndsAt.split('T')[1]?.slice(0, 5) : '';
+                        const now = new Date();
+                        const defaultTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+                        return {
+                          ...prev,
+                          maintenanceEndsAt: newDate ? `${newDate}T${existingTime || defaultTime}` : ''
+                        };
+                      });
+                    }}
+                  />
+                  <CustomTimePicker
+                    label="Time"
+                    align="right"
+                    value={form.maintenanceEndsAt ? form.maintenanceEndsAt.split('T')[1]?.slice(0, 5) || '' : ''}
+                    onChange={(newTime) => {
+                      setForm((prev) => {
+                        const existingDate = prev.maintenanceEndsAt ? prev.maintenanceEndsAt.split('T')[0] : '';
+                        const todayDate = toDatetimeLocalValue(new Date().toISOString()).split('T')[0];
+                        return {
+                          ...prev,
+                          maintenanceEndsAt: newTime ? `${existingDate || todayDate}T${newTime}` : ''
+                        };
+                      });
+                    }}
+                  />
+                </div>
               </div>
             </Card>
 
             {/* 2. App Version & Force Update Control */}
-            <Card className="p-5 bg-white/75 dark:bg-slate-900/65 border border-slate-200/80 dark:border-white/10 space-y-4">
+            <Card className="p-5 bg-white/80 dark:bg-slate-900/65 border border-slate-200/80 dark:border-white/10 space-y-4">
               <div className="flex items-center justify-between border-b border-slate-200/70 dark:border-white/10 pb-3">
                 <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                  <div className="p-2 rounded-xl kpi-icon-blue text-blue-600 dark:text-blue-400">
                     <FiSmartphone size={16} />
                   </div>
                   <div>
@@ -629,10 +658,10 @@ const Maintenance = () => {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* 3. Optional Push Notification on Save */}
-            <Card className="p-5 bg-white/75 dark:bg-slate-900/65 border border-slate-200/80 dark:border-white/10 space-y-4">
+            <Card className="p-5 bg-white/80 dark:bg-slate-900/65 border border-slate-200/80 dark:border-white/10 space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                  <div className="p-2 rounded-xl kpi-icon-indigo text-indigo-600 dark:text-indigo-400">
                     <FiBell size={16} />
                   </div>
                   <div>
@@ -702,10 +731,10 @@ const Maintenance = () => {
             </Card>
 
             {/* 4. Public /app-config Live Snapshot */}
-            <Card className="p-5 bg-white/75 dark:bg-slate-900/65 border border-slate-200/80 dark:border-white/10 space-y-3">
+            <Card className="p-5 bg-white/80 dark:bg-slate-900/65 border border-slate-200/80 dark:border-white/10 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                  <div className="p-2 rounded-xl kpi-icon-emerald text-emerald-600 dark:text-emerald-400">
                     <FiGlobe size={16} />
                   </div>
                   <div>

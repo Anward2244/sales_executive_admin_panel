@@ -1,20 +1,94 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { FiClock } from 'react-icons/fi';
 
 const CustomTimePicker = ({ value, onChange, label, align = 'right', className = '' }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef(null);
+  const popupRef = useRef(null);
 
-  // Close dropdown when clicking outside
+  const [coords, setCoords] = useState({
+    top: 0,
+    left: 0,
+    openUp: false
+  });
+
+  const updatePosition = useCallback(() => {
+    if (!containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+
+    const popupWidth = 240; // w-60 = 15rem = 240px
+    const popupHeight = popupRef.current ? popupRef.current.offsetHeight : 210;
+
+    let left;
+    if (align === 'right') {
+      left = rect.right - popupWidth;
+    } else {
+      left = rect.left;
+    }
+
+    if (left + popupWidth > viewportWidth - 12) {
+      left = Math.max(12, viewportWidth - popupWidth - 12);
+    }
+    if (left < 12) {
+      left = 12;
+    }
+
+    const spaceBelow = viewportHeight - rect.bottom - 8;
+    const spaceAbove = rect.top - 8;
+    const openUp = spaceBelow < popupHeight && spaceAbove > spaceBelow;
+    const top = openUp ? rect.top - popupHeight - 6 : rect.bottom + 6;
+
+    setCoords({
+      top: Math.max(8, top),
+      left,
+      openUp
+    });
+  }, [align]);
+
   useEffect(() => {
+    if (!isOpen) return;
+
+    updatePosition();
+
     const handleClickOutside = (event) => {
-      if (containerRef.current && !containerRef.current.contains(event.target)) {
+      if (
+        containerRef.current && !containerRef.current.contains(event.target) &&
+        popupRef.current && !popupRef.current.contains(event.target)
+      ) {
         setIsOpen(false);
       }
     };
+
+    const handleScrollOrResize = () => {
+      updatePosition();
+    };
+
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    window.addEventListener('resize', handleScrollOrResize);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('resize', handleScrollOrResize);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+    };
+  }, [isOpen, updatePosition]);
+
+  useEffect(() => {
+    if (isOpen) {
+      updatePosition();
+    }
+  }, [isOpen, updatePosition]);
+
+  const toggleOpen = () => {
+    if (!isOpen) {
+      updatePosition();
+    }
+    setIsOpen((prev) => !prev);
+  };
 
   // Parse HH:MM (24h) to 12h structure
   const parseTime = (timeVal) => {
@@ -76,24 +150,32 @@ const CustomTimePicker = ({ value, onChange, label, align = 'right', className =
     <div ref={containerRef} className={`relative select-none ${className}`}>
       {/* Trigger Button */}
       <div
-        onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center justify-between gap-2 bg-slate-800/80 border border-white/10 hover:border-blue-500/35 hover:bg-slate-800 transition-all cursor-pointer rounded-xl px-3 py-2 w-full h-[38px]"
+        onClick={toggleOpen}
+        className="flex items-center justify-between gap-2 bg-white/90 dark:bg-slate-800/80 border border-slate-200/80 dark:border-white/10 hover:border-blue-500/40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all cursor-pointer rounded-xl px-3 py-2 w-full h-[38px] shadow-md"
       >
         <div className="flex items-center gap-2">
-          <span className="text-[10px] text-slate-400 font-bold uppercase select-none">{label}:</span>
-          <span className="text-xs text-white font-bold font-mono min-w-[76px] text-left">
+          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase select-none">{label}:</span>
+          <span className="text-xs text-slate-900 dark:text-white font-bold font-mono min-w-[76px] text-left">
             {getDisplayValue()}
           </span>
         </div>
-        <FiClock className="text-blue-400 hover:text-blue-300 transition-colors text-xs pointer-events-none" />
+        <FiClock className="text-blue-500 dark:text-blue-400 hover:text-blue-400 transition-colors text-xs pointer-events-none" />
       </div>
 
-      {/* Dropdown Popup */}
-      {isOpen && (
-        <div className={`absolute ${align === 'left' ? 'left-0' : 'right-0'} top-full mt-2 bg-slate-950/95 backdrop-blur-2xl border border-white/10 rounded-2xl p-3 shadow-2xl w-60 z-50 animate-in fade-in zoom-in-95 duration-150 flex gap-3`}>
+      {/* Dropdown Popup rendered into document.body via createPortal to escape parent overflow-hidden & stacking contexts */}
+      {isOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          ref={popupRef}
+          style={{
+            position: 'fixed',
+            top: `${coords.top}px`,
+            left: `${coords.left}px`
+          }}
+          className="bg-white/40 dark:bg-slate-900/25 backdrop-blur-md border border-slate-200/90 dark:border-white/15 rounded-2xl p-3 shadow-2xl dark:shadow-black/80 w-60 z-[99999] animate-in fade-in zoom-in-95 duration-150 flex gap-3"
+        >
           {/* Hours column */}
           <div className="flex flex-col flex-1">
-            <span className="text-[9px] font-black text-slate-500 uppercase text-center mb-1.5 select-none">Hour</span>
+            <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase text-center mb-1.5 select-none">Hour</span>
             <div className="flex flex-col gap-0.5 overflow-y-auto max-h-36 pr-1 no-scrollbar">
               {hours.map((h) => (
                 <button
@@ -102,8 +184,8 @@ const CustomTimePicker = ({ value, onChange, label, align = 'right', className =
                   onClick={() => handleSelectHour(h)}
                   className={`py-1 text-xs font-bold rounded-lg transition-all text-center cursor-pointer ${
                     hour12 === h
-                      ? 'bg-blue-600 text-white shadow-md'
-                      : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/35'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {String(h).padStart(2, '0')}
@@ -114,7 +196,7 @@ const CustomTimePicker = ({ value, onChange, label, align = 'right', className =
 
           {/* Minutes column */}
           <div className="flex flex-col flex-1">
-            <span className="text-[9px] font-black text-slate-500 uppercase text-center mb-1.5 select-none">Min</span>
+            <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase text-center mb-1.5 select-none">Min</span>
             <div className="flex flex-col gap-0.5 overflow-y-auto max-h-36 pr-1 no-scrollbar">
               {minutes.map((m) => {
                 const minVal = parseInt(m, 10);
@@ -125,8 +207,8 @@ const CustomTimePicker = ({ value, onChange, label, align = 'right', className =
                     onClick={() => handleSelectMinute(minVal)}
                     className={`py-1 text-xs font-bold rounded-lg transition-all text-center cursor-pointer ${
                       minute === minVal
-                        ? 'bg-blue-600 text-white shadow-md'
-                        : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                        ? 'bg-blue-600 text-white shadow-md shadow-blue-600/35'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {m}
@@ -137,14 +219,14 @@ const CustomTimePicker = ({ value, onChange, label, align = 'right', className =
           </div>
 
           {/* AM/PM Period column */}
-          <div className="flex flex-col justify-center gap-1.5 w-12 border-l border-white/10 pl-3">
+          <div className="flex flex-col justify-center gap-1.5 w-12 border-l border-slate-200/80 dark:border-white/10 pl-3">
             <button
               type="button"
               onClick={() => handleSelectPeriod('AM')}
               className={`py-2 text-xs font-black rounded-lg transition-all text-center cursor-pointer ${
                 period === 'AM'
-                  ? 'bg-blue-600 text-white shadow-md'
-                  : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/35'
+                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               AM
@@ -154,14 +236,15 @@ const CustomTimePicker = ({ value, onChange, label, align = 'right', className =
               onClick={() => handleSelectPeriod('PM')}
               className={`py-2 text-xs font-black rounded-lg transition-all text-center cursor-pointer ${
                 period === 'PM'
-                  ? 'bg-blue-600 text-white shadow-md'
-                  : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/35'
+                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               PM
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

@@ -1699,7 +1699,7 @@ const BillingQueue = () => {
 
             <div className="fixed inset-y-0 right-0 max-w-full flex pl-0 sm:pl-6 md:pl-10 pointer-events-none">
               <div
-                className={`w-screen max-w-full sm:max-w-2xl md:max-w-3xl bg-white/40 dark:bg-slate-950/25 border-l border-slate-200/80 dark:border-white/10 shadow-2xl flex flex-col h-full pointer-events-auto transition-transform duration-300 z-10 ${
+                className={`w-screen max-w-full sm:max-w-2xl md:max-w-3xl bg-white/40 dark:bg-slate-950/25 border-l border-slate-200/80 dark:border-white/10 shadow-2xl flex flex-col h-full pointer-events-auto transition-transform duration-300 ease-in-out z-10 ${
                   isDrawerClosing ? 'translate-x-full' : 'translate-x-0 animate-in slide-in-from-right duration-300'
                 }`}
               >
@@ -1761,7 +1761,7 @@ const BillingQueue = () => {
                 </div>
 
                 {/* Body */}
-                <div className="flex-1 overflow-y-auto p-4 sm:p-7 custom-scrollbar space-y-4 sm:space-y-5 bg-white/80 dark:bg-slate-950/80 backdrop-blur-xl">
+                <div className="flex-1 overflow-y-auto p-4 sm:p-7 custom-scrollbar space-y-4 sm:space-y-5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 text-xs">
                     {/* Trading Company */}
                     <div>
@@ -2160,7 +2160,7 @@ const BillingQueue = () => {
               className="absolute inset-0 dark:bg-slate-950/60 backdrop-blur-lg"
               onClick={() => !dispatchSubmitting && setDispatchModalOrder(null)}
             />
-            <div className="relative bg-white/90 dark:bg-slate-950/90 border border-slate-200/80 dark:border-white/10 rounded-3xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col z-10">
+            <div className="relative bg-white/20 dark:bg-slate-950/90 border border-slate-200/80 dark:border-white/10 rounded-3xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col z-10">
               <div className="p-5 sm:p-6 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between bg-gradient-to-r from-cyan-600/80 via-blue-600/70 to-indigo-600/70">
                 <div className="flex items-center gap-3">
                   <div className="p-2.5 rounded-2xl bg-cyan-600 text-white shadow-md shrink-0">
@@ -2271,7 +2271,7 @@ const BillingQueue = () => {
       {bulkDispatchModalOpen &&
         createPortal(
           <div className="fixed inset-0 z-[10002] flex items-center justify-center p-4 backdrop-blur-md">
-            <div className="bg-white/90 dark:bg-slate-950/90 border border-slate-200 dark:border-white/10 rounded-3xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col">
+            <div className="bg-white dark:bg-slate-950/90 border border-slate-200 dark:border-white/10 rounded-3xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col">
               <div className="p-5 sm:p-6 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between bg-gradient-to-r from-emerald-600/80 via-teal-600/70 to-cyan-600/70">
                 <div className="flex items-center gap-3">
                   <div className="p-2.5 rounded-2xl bg-emerald-600 text-white shadow-md shrink-0">

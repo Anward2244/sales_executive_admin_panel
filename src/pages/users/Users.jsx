@@ -18,7 +18,7 @@ import {
   FiMail, FiEye, FiEyeOff, FiExternalLink, FiHash, FiBriefcase,
   FiLayers, FiUserCheck, FiUserX, FiShield, FiDownload, FiCheckCircle, FiXCircle,
   FiEdit2, FiEdit3, FiPower, FiMapPin, FiChevronLeft, FiChevronRight, FiImage, FiTag, FiUsers, FiLogOut,
-  FiSmartphone, FiBell, FiBellOff
+  FiSmartphone, FiBell, FiBellOff, FiFilter
 } from 'react-icons/fi';
 import { useOutletContext, useNavigate, useSearchParams, useParams } from 'react-router-dom';
 import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '@/utils/dateUtils';
@@ -126,6 +126,46 @@ const UsersList = () => {
   const sortKey = searchParams.get('sortKey') || 'createdAt';
   const sortOrder = searchParams.get('sortOrder') || 'desc';
   const userTab = searchParams.get('tab') || 'all';
+
+  // Toggle Filters Visibility (matching Firms.jsx)
+  const [isFiltersVisible, setIsFiltersVisible] = useState(() => Boolean(selectedRole || selectedPushFilter));
+  const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
+  const actionsMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (!isActionsMenuOpen) return;
+    const handleClickOutside = (e) => {
+      if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target)) {
+        setIsActionsMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setIsActionsMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isActionsMenuOpen]);
+
+  // Count active non-default dropdown filters
+  const activeFiltersCount = useMemo(() => {
+    return [
+      Boolean(selectedRole),
+      Boolean(selectedPushFilter)
+    ].filter(Boolean).length;
+  }, [selectedRole, selectedPushFilter]);
+
+  const handleClearDropdowns = () => {
+    setSearchParams(prev => {
+      prev.delete('role');
+      prev.delete('push');
+      prev.set('page', '1');
+      return prev;
+    });
+  };
 
 
   // Pagination & Display Preferences
@@ -1225,10 +1265,12 @@ const UsersList = () => {
         />
 
         {/* Users Count, Filters & Action Bar */}
-        <div className="relative z-20 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 p-2.5 sm:px-3 sm:py-2 bg-white/40 dark:bg-black/20 border border-slate-200/80 dark:border-white/10 rounded-2xl lg:rounded-full backdrop-blur-xl shadow-md shadow-slate-500/10 dark:shadow-none text-xs font-semibold text-slate-600 dark:text-slate-400">
+        <div className="relative z-20 p-2.5 sm:px-3 sm:py-2 bg-white/40 dark:bg-black/20 border border-slate-200/80 dark:border-white/10 rounded-2xl shadow-md shadow-slate-500/10 dark:shadow-none text-xs font-semibold text-slate-600 dark:text-slate-400 transition-all duration-200">
+          {/* Top Row: User Counts, Status Tabs, Filter Toggle & Actions */}
+          <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center justify-between gap-2.5">
 
           {/* Top row on Mobile / Left side on Desktop: User Counts & Mobile Actions */}
-          <div className="flex items-center justify-between gap-2 w-full lg:w-auto">
+          <div className="flex items-center justify-between gap-2 w-full lg:w-auto shrink-0">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <span className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-white/5 border border-slate-200/80 dark:border-white/10 rounded-full shadow-xs dark:shadow-none text-slate-600 dark:text-slate-400 shrink-0">
                 Total Users: <strong className="text-slate-900 dark:text-white">{users.length}</strong>
@@ -1289,9 +1331,25 @@ const UsersList = () => {
           </div>
 
           {/* Middle/Bottom on Mobile / Right side on Desktop: Segmented Tabs & Filter Controls */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full lg:w-auto">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center lg:justify-end gap-2 w-full lg:w-auto lg:flex-1 min-w-0">
+
+            {/* Desktop-only Add User button */}
+            <button
+              type="button"
+              onClick={() => {
+                setFormError('');
+                setFormData(initialFormstate);
+                setShowPassword(false);
+                setIsCreateModalOpen(true);
+              }}
+              className="hidden lg:flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-500/20 cursor-pointer shrink-0"
+            >
+              <FiPlus className="text-xs" />
+              <span>Add User</span>
+            </button>
+
             {/* Segmented Status Tabs (with mobile width distribution) */}
-            <div className="w-full sm:w-auto min-w-0">
+            <div className="w-full sm:w-auto sm:shrink-0 max-w-full min-w-0">
               <SegmentedTabs
                 tabs={[
                   { id: 'all', label: 'All', count: users.length },
@@ -1305,100 +1363,169 @@ const UsersList = () => {
               />
             </div>
 
-            {/* Role Filter & Desktop Actions */}
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <div className="flex-1 sm:flex-initial sm:min-w-[130px]">
-                <CustomDropdown
-                  value={selectedRole}
-                  onChange={(val) => handleFilterChange('role', val)}
-                  options={roleOptions}
-                  triggerLabel={selectedRole ? `Role: ${formatRoleName(selectedRole)}` : 'All Roles'}
-                  statusColor={`!px-3 !py-1.5 text-xs rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-black/20 font-bold ${
-                    selectedRole ? 'text-blue-600 dark:text-blue-400' : 'text-slate-700 dark:text-slate-300'
+            {/* Filter Toggle & Desktop Actions */}
+            <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto min-w-0">
+              {/* Desktop-only Actions Dropdown (Bulk Operations, Permissions, Force Logout All) */}
+              <div className="relative hidden lg:block shrink-0" ref={actionsMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setIsActionsMenuOpen((prev) => !prev)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs shadow-md font-bold transition-all border cursor-pointer shrink-0 ${
+                    isBulkMode
+                      ? 'bg-amber-500 border-amber-500/40 text-white'
+                      : isActionsMenuOpen
+                        ? 'bg-blue-600 border-blue-600 text-white shadow-blue-500/20'
+                        : 'bg-white dark:bg-slate-800/90 border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:border-blue-500/40'
                   }`}
-                />
+                >
+                  <FiLayers className={`text-sm ${isBulkMode || isActionsMenuOpen ? 'text-white' : 'text-blue-500'}`} />
+                  <span>{isBulkMode ? 'Bulk Active' : 'Actions'}</span>
+                  {isBulkMode && selectedUserIds.size > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-amber-600 text-white font-mono leading-none">
+                      {selectedUserIds.size}
+                    </span>
+                  )}
+                  <FiChevronDown className={`text-xs transition-transform duration-200 ${isActionsMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {isActionsMenuOpen && (
+                  <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white/40 dark:bg-slate-900/50 backdrop-blur-md border border-slate-200/90 dark:border-white/10 shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsBulkMode((prev) => !prev);
+                        if (isBulkMode) setSelectedUserIds(new Set());
+                        setIsActionsMenuOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <FiLayers className="text-sm text-amber-500 shrink-0" />
+                        <span>{isBulkMode ? 'Exit Bulk Mode' : 'Bulk Operations'}</span>
+                      </span>
+                      {isBulkMode && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[10px] font-bold">
+                          Active
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsActionsMenuOpen(false);
+                        navigate('/users/permissions');
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                    >
+                      <FiShield className="text-sm shrink-0" />
+                      <span>Permissions</span>
+                    </button>
+
+                    <div className="my-1 border-t border-slate-200/70 dark:border-white/10" />
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsActionsMenuOpen(false);
+                        handleOpenForceLogoutAll();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50/80 dark:hover:bg-rose-500/10 transition-colors cursor-pointer"
+                    >
+                      <FiLogOut className="text-sm shrink-0" />
+                      <span>Force Logout All</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
-              <div className="flex-1 sm:flex-initial sm:min-w-[130px]">
-                <CustomDropdown
-                  value={selectedPushFilter}
-                  onChange={(val) => handleFilterChange('push', val)}
-                  options={[
-                    { value: '', label: 'All Push States' },
-                    { value: 'enabled', label: 'Push Enabled' },
-                    { value: 'disabled', label: 'Push Disabled' }
-                  ]}
-                  triggerLabel={
-                    selectedPushFilter === 'enabled'
-                      ? 'Push: Enabled'
-                      : selectedPushFilter === 'disabled'
-                        ? 'Push: Disabled'
-                        : 'All Push'
-                  }
-                  statusColor={`!px-3 !py-1.5 text-xs rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-black/20 font-bold ${
-                    selectedPushFilter ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-300'
-                  }`}
-                />
-              </div>
-
-              {/* Desktop-only Bulk Operations button */}
+              {/* Toggle Filters Visibility Button (matching Firms.jsx) */}
               <button
                 type="button"
-                onClick={() => {
-                  setIsBulkMode((prev) => !prev);
-                  if (isBulkMode) setSelectedUserIds(new Set());
-                }}
-                className={`hidden lg:flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs shadow-md font-bold transition-all border cursor-pointer shrink-0 ${
-                  isBulkMode
-                    ? 'bg-amber-500 border-amber-500/40 text-white'
-                    : 'bg-white dark:bg-white/5 border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:border-blue-500/40'
+                onClick={() => setIsFiltersVisible((prev) => !prev)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-full border transition-all cursor-pointer shrink-0 shadow-md ${
+                  isFiltersVisible || activeFiltersCount > 0
+                    ? 'bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30'
+                    : 'bg-white dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-white/10 hover:border-slate-300'
                 }`}
+                title={isFiltersVisible ? 'Collapse filter dropdowns' : 'Show filter dropdowns'}
               >
-                <FiLayers className="text-sm" />
-                <span>{isBulkMode ? 'Exit Bulk' : 'Bulk Operations'}</span>
-                {isBulkMode && selectedUserIds.size > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-amber-500 text-white font-mono">
-                    {selectedUserIds.size}
+                <FiFilter className="text-xs" />
+                <span>Filters</span>
+                {activeFiltersCount > 0 && (
+                  <span className="w-4 h-4 rounded-full bg-blue-600 text-white text-[10px] flex items-center justify-center font-bold">
+                    {activeFiltersCount}
                   </span>
                 )}
+                <FiChevronDown className={`text-xs transition-transform duration-200 ${isFiltersVisible ? 'rotate-180' : ''}`} />
               </button>
+            </div>
+          </div>
+          </div>
 
-              {/* Desktop-only Permissions Matrix shortcut */}
-              <button
-                type="button"
-                onClick={() => navigate('/users/permissions')}
-                className="hidden lg:flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs shadow-md font-bold transition-all border cursor-pointer shrink-0 bg-white dark:bg-white/5 border-slate-200/80 dark:border-white/10 text-indigo-600 dark:text-indigo-400 hover:border-indigo-500/40"
-                title="Open User Permissions Manager"
-              >
-                <FiShield className="text-sm" />
-                <span>Permissions</span>
-              </button>
+          {/* Collapsible Filter Dropdowns Strip with smooth CSS grid expansion */}
+          <div
+            className={`grid transition-all duration-300 ease-in-out ${
+              isFiltersVisible
+                ? 'grid-rows-[1fr] opacity-100 mt-2.5 pt-2 border-t border-slate-200/60 dark:border-white/5'
+                : 'grid-rows-[0fr] opacity-0 pointer-events-none mt-0 pt-0'
+            }`}
+          >
+            <div className="overflow-hidden">
+              <div className="flex items-center gap-2.5 flex-wrap pt-0.5">
+                <div className="flex items-center gap-1 text-xs font-bold text-slate-500 dark:text-slate-400 mr-0.5 shrink-0">
+                  <FiFilter className="text-blue-500 text-xs" />
+                  <span>Filters:</span>
+                </div>
 
-              {/* Desktop-only Force Logout All button */}
-              <button
-                type="button"
-                onClick={handleOpenForceLogoutAll}
-                className="hidden lg:flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs shadow-md font-bold transition-all border cursor-pointer shrink-0 bg-rose-50 dark:bg-rose-500/10 border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-500/20"
-                title="Force Logout All Users (or by Role)"
-              >
-                <FiLogOut className="text-sm" />
-                <span>Force Logout All</span>
-              </button>
+                {/* Role Dropdown */}
+                <div className="min-w-[150px] sm:min-w-[170px] flex-1 sm:flex-initial">
+                  <CustomDropdown
+                    value={selectedRole}
+                    onChange={(val) => handleFilterChange('role', val)}
+                    options={roleOptions}
+                    triggerLabel={selectedRole ? `Role: ${formatRoleName(selectedRole)}` : 'All Roles'}
+                    statusColor={`!px-2.5 !py-1 text-xs font-semibold rounded-lg bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-white/10 ${
+                      selectedRole ? 'text-blue-600 dark:text-blue-400 font-bold border-blue-500/30' : 'text-slate-700 dark:text-slate-200'
+                    }`}
+                  />
+                </div>
 
-              {/* Desktop-only Add User button */}
-              <button
-                type="button"
-                onClick={() => {
-                  setFormError('');
-                  setFormData(initialFormstate);
-                  setShowPassword(false);
-                  setIsCreateModalOpen(true);
-                }}
-                className="hidden lg:flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-500/20 cursor-pointer shrink-0"
-              >
-                <FiPlus className="text-xs" />
-                <span>Add User</span>
-              </button>
+                {/* Push Notification State Dropdown */}
+                <div className="min-w-[150px] sm:min-w-[170px] flex-1 sm:flex-initial">
+                  <CustomDropdown
+                    value={selectedPushFilter}
+                    onChange={(val) => handleFilterChange('push', val)}
+                    options={[
+                      { value: '', label: 'All Push States' },
+                      { value: 'enabled', label: 'Push Enabled' },
+                      { value: 'disabled', label: 'Push Disabled' }
+                    ]}
+                    triggerLabel={
+                      selectedPushFilter === 'enabled'
+                        ? 'Push: Enabled'
+                        : selectedPushFilter === 'disabled'
+                          ? 'Push: Disabled'
+                          : 'All Push'
+                    }
+                    statusColor={`!px-2.5 !py-1 text-xs font-semibold rounded-lg bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-white/10 ${
+                      selectedPushFilter ? 'text-emerald-600 dark:text-emerald-400 font-bold border-emerald-500/30' : 'text-slate-700 dark:text-slate-200'
+                    }`}
+                  />
+                </div>
+
+                {/* Clear Dropdown Filters shortcut if any active */}
+                {(selectedRole || selectedPushFilter) && (
+                  <button
+                    type="button"
+                    onClick={handleClearDropdowns}
+                    className="px-2 py-1 text-xs font-bold text-rose-600 hover:text-rose-700 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-900/40 rounded-lg transition-all cursor-pointer border border-rose-200/60 dark:border-rose-900/40 shrink-0"
+                    title="Clear dropdown filters"
+                  >
+                    Clear dropdowns
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
