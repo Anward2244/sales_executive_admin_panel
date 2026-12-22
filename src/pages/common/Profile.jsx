@@ -135,7 +135,7 @@ const DEFAULT_PROFILE = {
 };
 
 const Profile = () => {
-  const { user: authUser, updateUser } = useAuth();
+  const { user: authUser, updateUser, userPermissions } = useAuth();
   const { toast } = useToast();
   const fileInputRef = useRef(null);
 
@@ -202,16 +202,29 @@ const Profile = () => {
       const res = await getProfileApi();
       const payload = res.data?.data || res.data?.user || res.data || {};
 
+      const effectiveRole = (payload.role || authUser?.rawRole || authUser?.role || '').toLowerCase();
+      const isAdminRole = effectiveRole === 'admin';
+      const resolvedPermissions = isAdminRole
+        ? (Array.isArray(payload.permissions) && payload.permissions.length > 0
+            ? payload.permissions
+            : DEFAULT_PROFILE.permissions)
+        : (Array.isArray(userPermissions) && userPermissions.length > 0
+            ? userPermissions
+            : Array.isArray(authUser?.permissions)
+              ? authUser.permissions
+              : Array.isArray(payload.permissions)
+                ? payload.permissions
+                : []);
+
       const merged = {
         ...DEFAULT_PROFILE,
         ...payload,
+        role: payload.role || authUser?.rawRole || authUser?.role || DEFAULT_PROFILE.role,
         stats: {
           ...DEFAULT_PROFILE.stats,
           ...(payload.stats || {})
         },
-        permissions: Array.isArray(payload.permissions) && payload.permissions.length > 0
-          ? payload.permissions
-          : DEFAULT_PROFILE.permissions,
+        permissions: resolvedPermissions,
         companies: Array.isArray(payload.companies)
           ? payload.companies
           : DEFAULT_PROFILE.companies
@@ -221,12 +234,32 @@ const Profile = () => {
       syncProfileToForm(merged);
       setImgError(false);
 
+      // Sync only profile display fields to AuthContext so role/permissions
+      // (and sidebar menus) are never overwritten by profile endpoint responses or defaults.
       if (updateUser) {
-        updateUser({
-          ...merged,
-          name: merged.fullName || `${merged.firstName} ${merged.lastName}`.trim(),
-          avatar: merged.profileImage || merged.avatar
-        });
+        const displayUpdates = {};
+        if (payload.firstName !== undefined) displayUpdates.firstName = payload.firstName;
+        if (payload.lastName !== undefined) displayUpdates.lastName = payload.lastName;
+        if (payload.fullName !== undefined) displayUpdates.fullName = payload.fullName;
+        if (payload.email !== undefined) displayUpdates.email = payload.email;
+        if (payload.phone !== undefined) displayUpdates.phone = payload.phone;
+        if (payload.reportingManager !== undefined) displayUpdates.reportingManager = payload.reportingManager;
+        if (payload.territory !== undefined) displayUpdates.territory = payload.territory;
+        if (payload.emergencyContact !== undefined) displayUpdates.emergencyContact = payload.emergencyContact;
+        if (payload.profileImage !== undefined || payload.avatar !== undefined) {
+          const img = payload.profileImage || payload.avatar;
+          displayUpdates.profileImage = img;
+          displayUpdates.avatar = img;
+        }
+        const computedName =
+          payload.fullName ||
+          `${payload.firstName ?? authUser?.firstName ?? ''} ${payload.lastName ?? authUser?.lastName ?? ''}`.trim();
+        if (computedName) {
+          displayUpdates.name = computedName;
+        }
+        if (Object.keys(displayUpdates).length > 0) {
+          updateUser(displayUpdates);
+        }
       }
     } catch (err) {
       console.error('Error fetching admin profile:', err);

@@ -64,7 +64,9 @@ const Layout = () => {
     user?.email ||
     'Admin Account';
   const userRole = (user?.rawRole || user?.role || 'Administrator').replace(/_/g, ' ');
-  const isAdmin = String(user?.role || '').toLowerCase() === 'admin';
+  const normalizedRole = String(user?.role || '').toLowerCase();
+  const isAdmin = normalizedRole === 'admin';
+  const showIndicators = isAdmin || normalizedRole === 'procurement_team' || normalizedRole === 'procurement';
   const userInitial = (userName?.[0] || user?.email?.[0] || 'A').toUpperCase();
 
   useEffect(() => {
@@ -643,10 +645,10 @@ const Layout = () => {
     let timerId = null;
     let pollDelay = 15000; // Initial interval: 15s
 
-    // RBAC Permission Guard: only poll if user can access firm onboarding
+    // RBAC Permission Guard: only poll if admin/procurement and user can access firm onboarding
     const accessibleMenus = getAccessibleMenus(userPermissions, user?.role);
     const canViewOnboarding = isRouteAllowed('/firms/onboarding', accessibleMenus, user?.role);
-    if (!user || !canViewOnboarding) {
+    if (!user || !showIndicators || !canViewOnboarding) {
       setPendingOnboardingCount(0);
       return;
     }
@@ -704,7 +706,7 @@ const Layout = () => {
       if (timerId) clearTimeout(timerId);
       window.removeEventListener('firm-onboarding-updated', handleOnboardingUpdated);
     };
-  }, [user, userPermissions]);
+  }, [user, userPermissions, showIndicators]);
 
   // Poll users list in background to show red notifying dot in sidebar menu when new users arrive
   useEffect(() => {
@@ -716,7 +718,7 @@ const Layout = () => {
     const accessibleMenus = getAccessibleMenus(userPermissions, user?.role);
     const canViewUsers = isRouteAllowed('/users', accessibleMenus, user?.role);
 
-    if (!user || !canViewUsers || !isPollingEnabled('users')) {
+    if (!user || !showIndicators || !canViewUsers || !isPollingEnabled('users')) {
       prevUsersRef.current = null;
       return;
     }
@@ -821,7 +823,7 @@ const Layout = () => {
       window.removeEventListener('users-updated', handleUsersUpdated);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [user, userPermissions, pollingConfigVersion]);
+  }, [user, userPermissions, pollingConfigVersion, showIndicators]);
 
   // Clear counts when visiting the page
   useEffect(() => {
@@ -830,15 +832,17 @@ const Layout = () => {
     }
   }, [location.pathname]);
 
-  // Update browser tab title with total unread notification counts
+  // Update browser tab title with total unread notification counts (admin & procurement only)
   useEffect(() => {
-    const totalNotifications = chatUnreadCount + usersUnreadCount + notificationsUnreadCount + pendingOnboardingCount;
+    const totalNotifications = showIndicators
+      ? chatUnreadCount + usersUnreadCount + notificationsUnreadCount + pendingOnboardingCount
+      : 0;
     if (totalNotifications > 0) {
       document.title = `(${totalNotifications}) Whatnot Sales`;
     } else {
       document.title = 'Whatnot Sales';
     }
-  }, [chatUnreadCount, usersUnreadCount, notificationsUnreadCount, pendingOnboardingCount]);
+  }, [showIndicators, chatUnreadCount, usersUnreadCount, notificationsUnreadCount, pendingOnboardingCount]);
 
   // Global event listener for image load failures
   useEffect(() => {
@@ -868,6 +872,7 @@ const Layout = () => {
   };
 
   const getBadgeCount = (path) => {
+    if (!showIndicators) return 0;
     if (path === '/chat') return chatUnreadCount;
     if (path === '/users') return usersUnreadCount;
     if (path === '/notifications') return notificationsUnreadCount;

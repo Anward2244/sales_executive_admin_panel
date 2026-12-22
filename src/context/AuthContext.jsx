@@ -67,6 +67,12 @@ export const AuthProvider = ({ children }) => {
                     const merged = {
                       ...(prev || {}),
                       ...profileData,
+                      role: (profileData.role || prev?.role || '').toLowerCase(),
+                      rawRole: profileData.role || prev?.rawRole,
+                      permissions:
+                        Array.isArray(profileData.permissions) && profileData.permissions.length > 0
+                          ? profileData.permissions
+                          : prev?.permissions,
                       avatar: newAvatar || prev?.avatar,
                       profileImage: newAvatar || prev?.profileImage,
                       name: newName || prev?.name
