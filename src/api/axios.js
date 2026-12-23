@@ -827,10 +827,10 @@ export const getProductsApi = async (params = {}) => {
 
 export const createProductApi = async (productData) => {
   try {
-    return await api.post('/products/brands', productData);
+    return await api.post('/products', productData);
   } catch (err) {
     if (err.response?.status === 404) {
-      return await api.post('/v1/products/brands', productData);
+      return await api.post('/v1/products', productData);
     }
     throw err;
   }
@@ -838,10 +838,10 @@ export const createProductApi = async (productData) => {
 
 export const bulkCreateProductsApi = async (productsArray) => {
   try {
-    return await api.post('/products/brands', { products: productsArray });
+    return await api.post('/products', { products: productsArray });
   } catch (err) {
     if (err.response?.status === 404) {
-      return await api.post('/v1/products/brands', { products: productsArray });
+      return await api.post('/v1/products', { products: productsArray });
     }
     throw err;
   }

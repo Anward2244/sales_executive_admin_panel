@@ -33,6 +33,7 @@ import { formatPhone, formatEntityCode } from '@/utils/formatters';
 import { validateEmail, validatePhone, validateEntityCode } from '@/utils/validators';
 import { TableSkeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/context/ToastContext';
+import { useAuth } from '@/context/AuthContext';
 
 const USER_COLUMNS = [
   { id: 'sno', label: 'S.No.' },
@@ -56,6 +57,40 @@ const getUserFullName = (user) => {
   if (parts.length > 0) return parts.join(' ');
   return user.name || 'User';
 };
+
+const formatAssignedCompanies = (user) => {
+  if (Array.isArray(user?.assignedCompanies) && user.assignedCompanies.length > 0) {
+    return user.assignedCompanies.map((c) => c?.name || c).join(', ');
+  }
+  if (Array.isArray(user?.assignedCompanyIds) && user.assignedCompanyIds.length > 0) {
+    return user.assignedCompanyIds
+      .map((c) => (typeof c === 'object' && c !== null ? (c.name || c._id) : c))
+      .join(', ');
+  }
+  return '-';
+};
+
+const USER_EXPORT_COLUMNS = [
+  { id: 'sno', label: 'S.No', width: 6, defaultSelected: true, getValue: (_u, idx) => idx + 1 },
+  { id: 'userId', label: 'User ID', width: 26, defaultSelected: false, getValue: (u) => u._id || u.id || '-' },
+  { id: 'name', label: 'Name', width: 22, defaultSelected: true, getValue: (u) => getUserFullName(u) },
+  { id: 'employeeCode', label: 'Employee Code', width: 15, defaultSelected: true, getValue: (u) => u.employeeCode || u.employeeId || '-' },
+  { id: 'email', label: 'Email', width: 28, defaultSelected: true, getValue: (u) => u.email || '-' },
+  { id: 'phone', label: 'Phone', width: 16, defaultSelected: true, getValue: (u) => u.phone || u.mobile || '-' },
+  { id: 'role', label: 'Role', width: 18, defaultSelected: true, getValue: (u) => formatRoleName(u.role) },
+  { id: 'status', label: 'Status', width: 10, defaultSelected: true, getValue: (u) => (u.isActive !== false ? 'ACTIVE' : 'INACTIVE') },
+  { id: 'assignedCompanies', label: 'Assigned Companies', width: 28, defaultSelected: true, getValue: formatAssignedCompanies },
+  { id: 'pushNotifications', label: 'Push Notifications', width: 18, defaultSelected: false, getValue: (u) => (u.pushNotificationEnabled ? 'Enabled' : 'Disabled') },
+  { id: 'devicePlatform', label: 'Device Platform', width: 16, defaultSelected: false, getValue: (u) => u.devicePlatform || '-' },
+  { id: 'reportingManager', label: 'Reporting Manager', width: 20, defaultSelected: false, getValue: (u) => u.reportingManager || '-' },
+  { id: 'territory', label: 'Territory', width: 16, defaultSelected: false, getValue: (u) => u.territory || '-' },
+  { id: 'emergencyContact', label: 'Emergency Contact', width: 18, defaultSelected: false, getValue: (u) => u.emergencyContact || '-' },
+  { id: 'lastLoginAt', label: 'Last Login', width: 20, defaultSelected: false, getValue: (u) => (u.lastLoginAt ? formatDateTimeDDMMYYYY(u.lastLoginAt) : 'Never') },
+  { id: 'lastAppActiveAt', label: 'Last App Active', width: 20, defaultSelected: false, getValue: (u) => (u.lastAppActiveAt ? formatDateTimeDDMMYYYY(u.lastAppActiveAt) : 'Never') },
+  { id: 'createdAt', label: 'Joined Date', width: 14, defaultSelected: true, getValue: (u) => (u.createdAt ? formatDateDDMMYYYY(u.createdAt) : '-') }
+];
+
+const DEFAULT_EXPORT_COLUMN_IDS = USER_EXPORT_COLUMNS.filter((c) => c.defaultSelected).map((c) => c.id);
 
 const getRoleBadgeClass = (role) => {
   switch ((role || '').toUpperCase()) {
@@ -105,6 +140,8 @@ const formatRelativeTime = (dateString) => {
 const UsersList = () => {
   const { confirm } = useConfirm();
   const { toast } = useToast();
+  const { user: currentUser } = useAuth() || {};
+  const isAdmin = String(currentUser?.role || '').toLowerCase() === 'admin';
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -1191,34 +1228,68 @@ const UsersList = () => {
     });
   };
 
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [selectedExportColumns, setSelectedExportColumns] = useState(DEFAULT_EXPORT_COLUMN_IDS);
+
+  const exportTargetUsers = useMemo(
+    () => (selectedUserIds.size > 0 ? users.filter((u) => selectedUserIds.has(u._id)) : sortedUsers),
+    [selectedUserIds, users, sortedUsers]
+  );
+
+  useEffect(() => {
+    if (!isExportModalOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setIsExportModalOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isExportModalOpen]);
+
   const handleBulkExport = () => {
-    const listToExport =
-      selectedUserIds.size > 0 ? users.filter((u) => selectedUserIds.has(u._id)) : sortedUsers;
-    if (listToExport.length === 0) {
-      alert('No users available to export.');
+    if (!isAdmin) return;
+    if (exportTargetUsers.length === 0) {
+      toast.warning('No users available to export.');
+      return;
+    }
+    setIsExportModalOpen(true);
+  };
+
+  const handleToggleExportColumn = (columnId) => {
+    setSelectedExportColumns((prev) =>
+      prev.includes(columnId) ? prev.filter((id) => id !== columnId) : [...prev, columnId]
+    );
+  };
+
+  const handleConfirmExportExcel = () => {
+    if (!isAdmin) return;
+    if (exportTargetUsers.length === 0) {
+      toast.warning('No users available to export.');
+      return;
+    }
+    const chosenColumns = USER_EXPORT_COLUMNS.filter((col) => selectedExportColumns.includes(col.id));
+    if (chosenColumns.length === 0) {
+      toast.warning('Please select at least one column to export.');
       return;
     }
 
-    const rows = listToExport.map((u, idx) => ({
-      'S.No': idx + 1,
-      Name: getUserFullName(u),
-      'Employee Code': u.employeeCode || u.employeeId || '-',
-      Email: u.email || '-',
-      Phone: u.phone || u.mobile || '-',
-      Role: formatRoleName(u.role),
-      Status: u.isActive !== false ? 'ACTIVE' : 'INACTIVE',
-      'Assigned Companies': Array.isArray(u.assignedCompanies)
-        ? u.assignedCompanies.map((c) => c?.name || c).join(', ')
-        : Array.isArray(u.assignedCompanyIds) && u.assignedCompanyIds.length > 0
-          ? u.assignedCompanyIds.map((c) => (typeof c === 'object' && c !== null ? (c.name || c._id) : c)).join(', ')
-          : '-',
-      'Joined Date': formatDateDDMMYYYY(u.createdAt)
-    }));
+    const rows = exportTargetUsers.map((u, idx) => {
+      const row = {};
+      chosenColumns.forEach((col) => {
+        row[col.label] = col.getValue(u, idx);
+      });
+      return row;
+    });
 
     const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = chosenColumns.map((col) => ({ wch: col.width }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Users');
-    XLSX.writeFile(wb, `Whatnot_Sales_Users_Export_${Date.now()}.xlsx`);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `Whatnot_Sales_Users_Export_${dateStamp}.xlsx`);
+    setIsExportModalOpen(false);
+    toast.success(
+      `Exported ${exportTargetUsers.length} user${exportTargetUsers.length === 1 ? '' : 's'} (${chosenColumns.length} column${chosenColumns.length === 1 ? '' : 's'}) to Excel.`
+    );
   };
 
   return (
@@ -1284,6 +1355,18 @@ const UsersList = () => {
 
             {/* Mobile-only Action Buttons */}
             <div className="flex lg:hidden items-center gap-1.5 shrink-0">
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={handleBulkExport}
+                  disabled={sortedUsers.length === 0 && selectedUserIds.size === 0}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all border cursor-pointer shrink-0 shadow-xs bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200/80 dark:border-emerald-500/25 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                  title="Export Users to Excel"
+                >
+                  <FiDownload className="text-sm" />
+                  <span className="hidden xs:inline">Export</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleOpenForceLogoutAll}
@@ -1421,6 +1504,21 @@ const UsersList = () => {
                       <FiShield className="text-sm shrink-0" />
                       <span>Permissions</span>
                     </button>
+
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsActionsMenuOpen(false);
+                          handleBulkExport();
+                        }}
+                        disabled={sortedUsers.length === 0 && selectedUserIds.size === 0}
+                        className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50/80 dark:hover:bg-emerald-500/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <FiDownload className="text-sm shrink-0" />
+                        <span>Export Excel</span>
+                      </button>
+                    )}
 
                     <div className="my-1 border-t border-slate-200/70 dark:border-white/10" />
 
@@ -3142,14 +3240,18 @@ const UsersList = () => {
                 disabled: selectedUserIds.size === 0,
                 onClick: handleOpenBulkForceLogout
               },
-              {
-                id: 'export',
-                label: 'Export Excel',
-                icon: FiDownload,
-                variant: 'secondary',
-                disabled: selectedUserIds.size === 0 && sortedUsers.length === 0,
-                onClick: handleBulkExport
-              }
+              ...(isAdmin
+                ? [
+                    {
+                      id: 'export',
+                      label: 'Export Excel',
+                      icon: FiDownload,
+                      variant: 'secondary',
+                      disabled: selectedUserIds.size === 0 && sortedUsers.length === 0,
+                      onClick: handleBulkExport
+                    }
+                  ]
+                : [])
             ]}
           />
         )}
@@ -3223,6 +3325,119 @@ const UsersList = () => {
                       Apply Role Change
                     </button>
                   </div>
+                </div>
+              </div>
+            </div>,
+            document.body
+          )}
+
+        {/* Export Users Excel Column Selection Modal (Admin Only) */}
+        {isAdmin && isExportModalOpen &&
+          createPortal(
+            <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 dark:bg-slate-950/60 backdrop-blur-md animate-in fade-in duration-200">
+              <div
+                className="absolute inset-0"
+                onClick={() => setIsExportModalOpen(false)}
+              />
+              <div className="relative z-10 bg-white/40 dark:bg-slate-950/40 rounded-3xl border border-slate-200 dark:border-white/10 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200">
+                {/* Header */}
+                <div className="p-5 sm:p-6 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0 bg-gradient-to-r from-emerald-600/50 via-teal-600/50 to-emerald-700/50">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 rounded-2xl bg-white/20 text-white shadow-md backdrop-blur-sm shrink-0">
+                      <FiDownload className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-base sm:text-lg font-bold text-white">Export Users to Excel</h3>
+                      <p className="text-[11px] text-emerald-100 mt-0.5 font-mono">
+                        {selectedUserIds.size > 0
+                          ? `${exportTargetUsers.length} selected user(s)`
+                          : `${exportTargetUsers.length} filtered user(s)`}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsExportModalOpen(false)}
+                    className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-xl transition-colors cursor-pointer"
+                  >
+                    <FiX size={18} />
+                  </button>
+                </div>
+
+                {/* Column Selection Body */}
+                <div className="p-5 sm:p-6 space-y-4 overflow-y-auto">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      Choose columns ({selectedExportColumns.length} of {USER_EXPORT_COLUMNS.length} selected)
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedExportColumns(USER_EXPORT_COLUMNS.map((c) => c.id))}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-500/20 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 transition-colors cursor-pointer"
+                      >
+                        Select All
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedExportColumns(DEFAULT_EXPORT_COLUMN_IDS)}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-white/10 hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                      >
+                        Default
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedExportColumns([])}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-300 border border-rose-200/80 dark:border-rose-500/20 hover:bg-rose-100 dark:hover:bg-rose-500/20 transition-colors cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {USER_EXPORT_COLUMNS.map((col) => {
+                      const isChecked = selectedExportColumns.includes(col.id);
+                      return (
+                        <label
+                          key={col.id}
+                          className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer transition-all select-none ${
+                            isChecked
+                              ? 'bg-emerald-50/90 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-500/40 text-emerald-900 dark:text-emerald-200'
+                              : 'bg-white dark:bg-white/[0.03] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-white/20'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => handleToggleExportColumn(col.id)}
+                            className="rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer shrink-0"
+                          />
+                          <span className="truncate">{col.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Footer */}
+                <div className="px-5 py-4 sm:px-6 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-2.5 shrink-0 bg-slate-50/70 dark:bg-white/[0.02]">
+                  <button
+                    type="button"
+                    onClick={() => setIsExportModalOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmExportExcel}
+                    disabled={selectedExportColumns.length === 0 || exportTargetUsers.length === 0}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition-all shadow-lg shadow-emerald-600/25 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <FiDownload className="w-3.5 h-3.5" />
+                    <span>Export Excel ({selectedExportColumns.length})</span>
+                  </button>
                 </div>
               </div>
             </div>,
