@@ -26,9 +26,12 @@ const BillingQueue = lazy(() => import('@/pages/orders/BillingQueue'));
 const Reports = lazy(() => import('@/pages/common/Reports'));
 const Users = lazy(() => import('@/pages/users/Users'));
 const UserPermissions = lazy(() => import('@/pages/users/UserPermissions'));
+const Roles = lazy(() => import('@/pages/users/Roles'));
 const Profile = lazy(() => import('@/pages/common/Profile'));
 const Settings = lazy(() => import('@/pages/settings/Settings'));
 const Maintenance = lazy(() => import('@/pages/settings/Maintenance'));
+const CustomFields = lazy(() => import('@/pages/settings/CustomFields'));
+const SupportChat = lazy(() => import('@/pages/support/SupportChat'));
 
 function App() {
   return (
@@ -61,6 +64,7 @@ function App() {
                         <Route path="/firms/list" element={<Navigate to="/firms" replace />} />
                         <Route path="/notifications" element={<Notifications />} />
                         <Route path="/notifications/emails" element={<EmailNotifications />} />
+                        <Route path="/support-chat" element={<SupportChat />} />
                         <Route path="/emails" element={<Navigate to="/notifications/emails" replace />} />
                         <Route path="/emails/logs" element={<Navigate to="/notifications/emails" replace />} />
                         <Route path="/emails/recipients" element={<Navigate to="/notifications/emails" replace />} />
@@ -78,12 +82,14 @@ function App() {
                         <Route path="/orders" element={<Navigate to="/purchase-orders" replace />} />
                         <Route path="/reports" element={<Reports />} />
                         <Route path="/users" element={<Users />} />
+                        <Route path="/users/roles" element={<Roles />} />
                         <Route path="/users/permissions" element={<UserPermissions />} />
                         <Route path="/users/:id" element={<Users />} />
 
                         {/* Common & Backward-compatible aliases */}
                         <Route path="/profile" element={<Profile />} />
                         <Route path="/settings" element={<Settings />} />
+                        <Route path="/custom-fields" element={<CustomFields />} />
                         <Route path="/maintenance" element={<Maintenance />} />
                         <Route path="/settings/maintenance" element={<Navigate to="/maintenance" replace />} />
                         <Route path="/panel-settings" element={<Navigate to="/settings" replace />} />

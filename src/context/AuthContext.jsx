@@ -69,10 +69,9 @@ export const AuthProvider = ({ children }) => {
                       ...profileData,
                       role: (profileData.role || prev?.role || '').toLowerCase(),
                       rawRole: profileData.role || prev?.rawRole,
-                      permissions:
-                        Array.isArray(profileData.permissions) && profileData.permissions.length > 0
-                          ? profileData.permissions
-                          : prev?.permissions,
+                      permissions: Array.isArray(profileData.permissions)
+                        ? profileData.permissions
+                        : prev?.permissions,
                       avatar: newAvatar || prev?.avatar,
                       profileImage: newAvatar || prev?.profileImage,
                       name: newName || prev?.name
@@ -94,6 +93,61 @@ export const AuthProvider = ({ children }) => {
     initAuth();
   }, []);
 
+  // Auto-sync user profile & permissions when returning to the tab (throttled)
+  useEffect(() => {
+    if (!user?.token && !sessionStorage.getItem('accessToken')) return;
+    let lastSync = 0;
+
+    const syncProfile = () => {
+      const token = sessionStorage.getItem('accessToken');
+      if (!token) return;
+      const now = Date.now();
+      if (now - lastSync < 15000) return;
+      lastSync = now;
+
+      const userRole = String(user?.role || '').toLowerCase();
+      const profileEndpoint = userRole === 'admin' ? '/v1/admin/profile' : '/v1/auth/me';
+      api
+        .get(profileEndpoint)
+        .then((res) => {
+          const profileData = res.data?.data || res.data?.user || res.data;
+          if (!profileData || typeof profileData !== 'object') return;
+          setUser((prev) => {
+            if (!prev) return prev;
+            const nextRole = (profileData.role || prev.role || '').toLowerCase();
+            const nextPerms = Array.isArray(profileData.permissions)
+              ? profileData.permissions
+              : prev.permissions;
+            const permsChanged =
+              JSON.stringify(nextPerms || []) !== JSON.stringify(prev.permissions || []);
+            const roleChanged = nextRole !== prev.role;
+            if (!permsChanged && !roleChanged) return prev;
+            const merged = {
+              ...prev,
+              ...profileData,
+              role: nextRole,
+              rawRole: profileData.role || prev.rawRole,
+              permissions: nextPerms
+            };
+            sessionStorage.setItem('user', JSON.stringify(merged));
+            return merged;
+          });
+        })
+        .catch(() => {});
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') syncProfile();
+    };
+
+    window.addEventListener('focus', syncProfile);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('focus', syncProfile);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [user?.role, user?.token]);
+
   useEffect(() => {
     let isMounted = true;
     const loadPermissions = async () => {
@@ -104,7 +158,11 @@ export const AuthProvider = ({ children }) => {
       }
       const userRole = (user.role || '').toLowerCase();
       if (userRole === 'admin') {
-        setUserPermissions(DEFAULT_ROLE_PERMISSIONS.admin);
+        setUserPermissions(
+          Array.isArray(user.permissions) && user.permissions.length > 0
+            ? user.permissions
+            : DEFAULT_ROLE_PERMISSIONS.admin
+        );
         setPermissionsLoaded(true);
         return;
       }

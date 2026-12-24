@@ -7,6 +7,7 @@ import {
   updateUserStatusApi,
   updateUserApi,
   getPermissionsCatalogApi,
+  getRolesApi,
   forceLogoutUserApi,
   forceLogoutAllUsersApi
 } from '@/api/axios';
@@ -140,9 +141,13 @@ const formatRelativeTime = (dateString) => {
 const UsersList = () => {
   const { confirm } = useConfirm();
   const { toast } = useToast();
-  const { user: currentUser } = useAuth() || {};
+  const { user: currentUser, hasPermission } = useAuth() || {};
   const isAdmin = String(currentUser?.role || '').toLowerCase() === 'admin';
+  const canManageUsers = isAdmin || Boolean(hasPermission?.('MANAGE_USERS'));
+  const canManageRoles = isAdmin || Boolean(hasPermission?.(['MANAGE_USERS', 'MANAGE_ROLES']));
+  const canManageSessions = isAdmin || Boolean(hasPermission?.('MANAGE_USER_SESSIONS'));
   const [users, setUsers] = useState([]);
+  const [dynamicRoles, setDynamicRoles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionLoadingId, setActionLoadingId] = useState(null);
@@ -472,14 +477,41 @@ const UsersList = () => {
     return list;
   }, [filteredUsers, sortKey, sortOrder]);
 
-  // Role dropdown options
+  // Role dropdown options (combines live GET /roles + existing users)
+  const assignableRoleOptions = useMemo(() => {
+    const activeDynamic = dynamicRoles.filter((r) => r.isActive !== false && r.name);
+    if (activeDynamic.length > 0) {
+      return activeDynamic.map((r) => ({
+        value: String(r.name).toUpperCase(),
+        label: r.displayName || formatRoleName(r.name)
+      }));
+    }
+    return [
+      { value: 'SALES_EXECUTIVE', label: 'Sales Executive' },
+      { value: 'BILLING_TEAM', label: 'Billing Team' },
+      { value: 'PROCUREMENT_TEAM', label: 'Procurement Team' },
+      { value: 'ADMIN', label: 'Admin' }
+    ];
+  }, [dynamicRoles]);
+
   const roleOptions = useMemo(() => {
-    const roles = Array.from(new Set(users.map(u => u.role).filter(Boolean)));
+    const map = new Map();
+    dynamicRoles.forEach((r) => {
+      if (r.name) {
+        map.set(String(r.name).toUpperCase(), r.displayName || formatRoleName(r.name));
+      }
+    });
+    users.forEach((u) => {
+      if (u.role) {
+        const key = String(u.role).toUpperCase();
+        if (!map.has(key)) map.set(key, formatRoleName(u.role));
+      }
+    });
     return [
       { value: '', label: 'All Roles' },
-      ...roles.map(r => ({ value: r, label: formatRoleName(r) }))
+      ...Array.from(map.entries()).map(([value, label]) => ({ value, label }))
     ];
-  }, [users]);
+  }, [dynamicRoles, users]);
 
   // Status counts for segmented filter
   const { activeCount, inactiveCount } = useMemo(() => {
@@ -546,20 +578,37 @@ const UsersList = () => {
     isActive: true
   });
 
-  // Fetch permissions catalog once on mount for the drawer Permissions tab
+  // Fetch permissions catalog & dynamic roles once on mount
   useEffect(() => {
     let isMounted = true;
-    getPermissionsCatalogApi()
-      .then((res) => {
-        if (!isMounted) return;
-        const cat = res?.data?.data || res?.data || {};
-        setPermissionsCatalog({
-          permissions: Array.isArray(cat.permissions) ? cat.permissions : [],
-          roleDefaults: cat.roleDefaults && typeof cat.roleDefaults === 'object' ? cat.roleDefaults : {}
-        });
-      })
-      .catch((err) => {
+    Promise.all([
+      getPermissionsCatalogApi().catch((err) => {
         console.warn('Could not load permissions catalog:', err);
+        return null;
+      }),
+      getRolesApi().catch((err) => {
+        console.warn('Could not load dynamic roles:', err);
+        return null;
+      })
+    ])
+      .then(([catRes, rolesRes]) => {
+        if (!isMounted) return;
+        if (catRes) {
+          const cat = catRes?.data?.data || catRes?.data || {};
+          setPermissionsCatalog({
+            permissions: Array.isArray(cat.permissions) ? cat.permissions : [],
+            roleDefaults: cat.roleDefaults && typeof cat.roleDefaults === 'object' ? cat.roleDefaults : {}
+          });
+        }
+        if (rolesRes) {
+          const body = rolesRes?.data || {};
+          const list = Array.isArray(body.data)
+            ? body.data
+            : Array.isArray(body)
+              ? body
+              : [];
+          setDynamicRoles(list);
+        }
       })
       .finally(() => {
         if (isMounted) setLoadingCatalog(false);
@@ -943,20 +992,27 @@ const UsersList = () => {
   }, [forceLogoutModal.isOpen, forceLogoutSubmitting]);
 
   const forceLogoutRoleOptions = useMemo(() => {
-    const knownRoles = Array.from(
-      new Set([
-        'ADMIN',
-        'BILLING_TEAM',
-        'PROCUREMENT_TEAM',
-        'SALES_EXECUTIVE',
-        ...users.map((u) => u.role).filter(Boolean).map((r) => String(r).toUpperCase())
-      ])
-    );
+    const map = new Map();
+    [
+      { value: 'ADMIN', label: 'Admin' },
+      { value: 'BILLING_TEAM', label: 'Billing Team' },
+      { value: 'PROCUREMENT_TEAM', label: 'Procurement Team' },
+      { value: 'SALES_EXECUTIVE', label: 'Sales Executive' }
+    ].forEach((r) => map.set(r.value, r.label));
+    dynamicRoles.forEach((r) => {
+      if (r.name) map.set(String(r.name).toUpperCase(), r.displayName || formatRoleName(r.name));
+    });
+    users.forEach((u) => {
+      if (u.role) {
+        const key = String(u.role).toUpperCase();
+        if (!map.has(key)) map.set(key, formatRoleName(u.role));
+      }
+    });
     return [
       { value: 'ALL', label: 'All Roles (Everyone)' },
-      ...knownRoles.map((r) => ({ value: r, label: formatRoleName(r) }))
+      ...Array.from(map.entries()).map(([value, label]) => ({ value, label }))
     ];
-  }, [users]);
+  }, [dynamicRoles, users]);
 
   const handleOpenForceLogoutUser = (targetUser) => {
     if (!targetUser?._id) return;
@@ -1367,36 +1423,63 @@ const UsersList = () => {
                   <span className="hidden xs:inline">Export</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={handleOpenForceLogoutAll}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all border cursor-pointer shrink-0 shadow-xs bg-rose-50 dark:bg-rose-500/10 border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-500/20"
-                title="Force Logout All Users"
-              >
-                <FiLogOut className="text-sm" />
-                <span className="hidden xs:inline">Logout All</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsBulkMode((prev) => !prev);
-                  if (isBulkMode) setSelectedUserIds(new Set());
-                }}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all border cursor-pointer shrink-0 shadow-xs ${
-                  isBulkMode
-                    ? 'bg-amber-500 border-amber-500/40 text-white'
-                    : 'bg-white dark:bg-white/5 border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-300'
-                }`}
-                title={isBulkMode ? 'Exit Bulk' : 'Bulk Operations'}
-              >
-                <FiLayers className="text-sm" />
-                <span className="hidden xs:inline">{isBulkMode ? 'Exit' : 'Bulk'}</span>
-                {isBulkMode && selectedUserIds.size > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-600 text-white font-mono">
-                    {selectedUserIds.size}
-                  </span>
-                )}
-              </button>
+              {canManageSessions && (
+                <button
+                  type="button"
+                  onClick={handleOpenForceLogoutAll}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all border cursor-pointer shrink-0 shadow-xs bg-rose-50 dark:bg-rose-500/10 border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-500/20"
+                  title="Force Logout All Users"
+                >
+                  <FiLogOut className="text-sm" />
+                  <span className="hidden xs:inline">Logout All</span>
+                </button>
+              )}
+              {(canManageUsers || canManageSessions) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsBulkMode((prev) => !prev);
+                    if (isBulkMode) setSelectedUserIds(new Set());
+                  }}
+                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all border cursor-pointer shrink-0 shadow-xs ${
+                    isBulkMode
+                      ? 'bg-amber-500 border-amber-500/40 text-white'
+                      : 'bg-white dark:bg-white/5 border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-300'
+                  }`}
+                  title={isBulkMode ? 'Exit Bulk' : 'Bulk Operations'}
+                >
+                  <FiLayers className="text-sm" />
+                  <span className="hidden xs:inline">{isBulkMode ? 'Exit' : 'Bulk'}</span>
+                  {isBulkMode && selectedUserIds.size > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-600 text-white font-mono">
+                      {selectedUserIds.size}
+                    </span>
+                  )}
+                </button>
+              )}
+              {canManageUsers && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormError('');
+                    setFormData(initialFormstate);
+                    setShowPassword(false);
+                    setIsCreateModalOpen(true);
+                  }}
+                  className="flex items-center gap-1 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-500/20 cursor-pointer shrink-0"
+                >
+                  <FiPlus className="text-xs" />
+                  <span>Add User</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Middle/Bottom on Mobile / Right side on Desktop: Segmented Tabs & Filter Controls */}
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center lg:justify-end gap-2 w-full lg:w-auto lg:flex-1 min-w-0">
+
+            {/* Desktop-only Add User button */}
+            {canManageUsers && (
               <button
                 type="button"
                 onClick={() => {
@@ -1405,31 +1488,12 @@ const UsersList = () => {
                   setShowPassword(false);
                   setIsCreateModalOpen(true);
                 }}
-                className="flex items-center gap-1 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-500/20 cursor-pointer shrink-0"
+                className="hidden lg:flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-500/20 cursor-pointer shrink-0"
               >
                 <FiPlus className="text-xs" />
                 <span>Add User</span>
               </button>
-            </div>
-          </div>
-
-          {/* Middle/Bottom on Mobile / Right side on Desktop: Segmented Tabs & Filter Controls */}
-          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center lg:justify-end gap-2 w-full lg:w-auto lg:flex-1 min-w-0">
-
-            {/* Desktop-only Add User button */}
-            <button
-              type="button"
-              onClick={() => {
-                setFormError('');
-                setFormData(initialFormstate);
-                setShowPassword(false);
-                setIsCreateModalOpen(true);
-              }}
-              className="hidden lg:flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-500/20 cursor-pointer shrink-0"
-            >
-              <FiPlus className="text-xs" />
-              <span>Add User</span>
-            </button>
+            )}
 
             {/* Segmented Status Tabs (with mobile width distribution) */}
             <div className="w-full sm:w-auto sm:shrink-0 max-w-full min-w-0">
@@ -1473,37 +1537,41 @@ const UsersList = () => {
 
                 {isActionsMenuOpen && (
                   <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white/40 dark:bg-slate-900/50 backdrop-blur-md border border-slate-200/90 dark:border-white/10 shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsBulkMode((prev) => !prev);
-                        if (isBulkMode) setSelectedUserIds(new Set());
-                        setIsActionsMenuOpen(false);
-                      }}
-                      className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <FiLayers className="text-sm text-amber-500 shrink-0" />
-                        <span>{isBulkMode ? 'Exit Bulk Mode' : 'Bulk Operations'}</span>
-                      </span>
-                      {isBulkMode && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[10px] font-bold">
-                          Active
+                    {(canManageUsers || canManageSessions) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsBulkMode((prev) => !prev);
+                          if (isBulkMode) setSelectedUserIds(new Set());
+                          setIsActionsMenuOpen(false);
+                        }}
+                        className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <FiLayers className="text-sm text-amber-500 shrink-0" />
+                          <span>{isBulkMode ? 'Exit Bulk Mode' : 'Bulk Operations'}</span>
                         </span>
-                      )}
-                    </button>
+                        {isBulkMode && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[10px] font-bold">
+                            Active
+                          </span>
+                        )}
+                      </button>
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsActionsMenuOpen(false);
-                        navigate('/users/permissions');
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer"
-                    >
-                      <FiShield className="text-sm shrink-0" />
-                      <span>Permissions</span>
-                    </button>
+                    {canManageRoles && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsActionsMenuOpen(false);
+                          navigate('/users/permissions');
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-slate-100/80 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                      >
+                        <FiShield className="text-sm shrink-0" />
+                        <span>Permissions</span>
+                      </button>
+                    )}
 
                     {isAdmin && (
                       <button
@@ -1520,19 +1588,23 @@ const UsersList = () => {
                       </button>
                     )}
 
-                    <div className="my-1 border-t border-slate-200/70 dark:border-white/10" />
+                    {canManageSessions && (
+                      <>
+                        <div className="my-1 border-t border-slate-200/70 dark:border-white/10" />
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsActionsMenuOpen(false);
-                        handleOpenForceLogoutAll();
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50/80 dark:hover:bg-rose-500/10 transition-colors cursor-pointer"
-                    >
-                      <FiLogOut className="text-sm shrink-0" />
-                      <span>Force Logout All</span>
-                    </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsActionsMenuOpen(false);
+                            handleOpenForceLogoutAll();
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50/80 dark:hover:bg-rose-500/10 transition-colors cursor-pointer"
+                        >
+                          <FiLogOut className="text-sm shrink-0" />
+                          <span>Force Logout All</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -2122,24 +2194,28 @@ const UsersList = () => {
                                   <FiEye size={13} />
                                   {/* <span>View</span> */}
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenUserDrawer(user, 'permissions')}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20 border border-indigo-400/80 dark:border-indigo-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98]"
-                                  title="Manage User Permissions"
-                                >
-                                  <FiShield size={12} />
-                                  {/* <span>Perms</span> */}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenForceLogoutUser(user)}
-                                  className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-400/60 dark:border-rose-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98]"
-                                  title="Force Logout User (Invalidate Active Session)"
-                                >
-                                  <FiLogOut size={12} />
-                                  {/* <span className="hidden xl:inline">Logout</span> */}
-                                </button>
+                                {canManageRoles && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenUserDrawer(user, 'permissions')}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20 border border-indigo-400/80 dark:border-indigo-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98]"
+                                    title="Manage User Permissions"
+                                  >
+                                    <FiShield size={12} />
+                                    {/* <span>Perms</span> */}
+                                  </button>
+                                )}
+                                {canManageSessions && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenForceLogoutUser(user)}
+                                    className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-400/60 dark:border-rose-500/20 rounded-xl transition-all cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98]"
+                                    title="Force Logout User (Invalidate Active Session)"
+                                  >
+                                    <FiLogOut size={12} />
+                                    {/* <span className="hidden xl:inline">Logout</span> */}
+                                  </button>
+                                )}
                               </div>
                             </td>
                           )}
@@ -2342,12 +2418,7 @@ const UsersList = () => {
                       <CustomDropdown
                         value={formData.role}
                         onChange={(val) => setFormData((prev) => ({ ...prev, role: val }))}
-                        options={[
-                          { value: 'SALES_EXECUTIVE', label: 'Sales Executive' },
-                          { value: 'BILLING_TEAM', label: 'Billing Team' },
-                          { value: 'PROCUREMENT_TEAM', label: 'Procurement Team' },
-                          { value: 'ADMIN', label: 'Admin' }
-                        ]}
+                        options={assignableRoleOptions}
                         statusColor="!p-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-black/20 text-slate-900 dark:text-white text-xs font-medium"
                       />
                     </div>
@@ -2510,30 +2581,34 @@ const UsersList = () => {
                       </div>
 
                       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenForceLogoutUser(drawerUser)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 border-amber-400/30"
-                          title="Force Logout User"
-                        >
-                          <FiLogOut size={12} />
-                          <span className="hidden sm:inline">Force Logout</span>
-                        </button>
+                        {canManageSessions && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenForceLogoutUser(drawerUser)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 border-amber-400/30"
+                            title="Force Logout User"
+                          >
+                            <FiLogOut size={12} />
+                            <span className="hidden sm:inline">Force Logout</span>
+                          </button>
+                        )}
 
-                        <button
-                          type="button"
-                          disabled={actionLoadingId === drawerUser._id}
-                          onClick={handleToggleDrawerUserStatus}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer disabled:opacity-50 ${
-                            drawerUser.isActive !== false
-                              ? 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 border-rose-400/30'
-                              : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-100 border-emerald-400/30'
-                          }`}
-                          title={drawerUser.isActive !== false ? 'Deactivate Account' : 'Activate Account'}
-                        >
-                          <FiPower size={12} />
-                          <span className="hidden sm:inline">{drawerUser.isActive !== false ? 'Deactivate' : 'Activate'}</span>
-                        </button>
+                        {canManageUsers && (
+                          <button
+                            type="button"
+                            disabled={actionLoadingId === drawerUser._id}
+                            onClick={handleToggleDrawerUserStatus}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer disabled:opacity-50 ${
+                              drawerUser.isActive !== false
+                                ? 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 border-rose-400/30'
+                                : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-100 border-emerald-400/30'
+                            }`}
+                            title={drawerUser.isActive !== false ? 'Deactivate Account' : 'Activate Account'}
+                          >
+                            <FiPower size={12} />
+                            <span className="hidden sm:inline">{drawerUser.isActive !== false ? 'Deactivate' : 'Activate'}</span>
+                          </button>
+                        )}
 
                         <button
                           type="button"
@@ -2564,36 +2639,40 @@ const UsersList = () => {
                           <FiEye className="text-[11px]" />
                           <span>Overview</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDrawerTab('edit');
-                            setDrawerSaveError('');
-                          }}
-                          className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                            drawerTab === 'edit'
-                              ? 'bg-white text-blue-700 shadow-xs'
-                              : 'text-white/80 hover:text-white hover:bg-white/10'
-                          }`}
-                        >
-                          <FiEdit2 className="text-[11px]" />
-                          <span>Edit Profile</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDrawerTab('permissions');
-                            setDrawerSaveError('');
-                          }}
-                          className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                            drawerTab === 'permissions'
-                              ? 'bg-white text-blue-700 shadow-xs'
-                              : 'text-white/80 hover:text-white hover:bg-white/10'
-                          }`}
-                        >
-                          <FiShield className="text-[11px]" />
-                          <span>Permissions</span>
-                        </button>
+                        {canManageUsers && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDrawerTab('edit');
+                              setDrawerSaveError('');
+                            }}
+                            className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                              drawerTab === 'edit'
+                                ? 'bg-white text-blue-700 shadow-xs'
+                                : 'text-white/80 hover:text-white hover:bg-white/10'
+                            }`}
+                          >
+                            <FiEdit2 className="text-[11px]" />
+                            <span>Edit Profile</span>
+                          </button>
+                        )}
+                        {canManageRoles && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDrawerTab('permissions');
+                              setDrawerSaveError('');
+                            }}
+                            className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                              drawerTab === 'permissions'
+                                ? 'bg-white text-blue-700 shadow-xs'
+                                : 'text-white/80 hover:text-white hover:bg-white/10'
+                            }`}
+                          >
+                            <FiShield className="text-[11px]" />
+                            <span>Permissions</span>
+                          </button>
+                        )}
                       </div>
 
                       {/* User Stepper Navigation */}
@@ -3043,15 +3122,7 @@ const UsersList = () => {
                               <CustomDropdown
                                 value={drawerEditForm.role}
                                 onChange={(val) => setDrawerEditForm((prev) => ({ ...prev, role: val }))}
-                                options={[
-                                  { value: 'SALES_EXECUTIVE', label: 'Sales Executive' },
-                                  { value: 'SALES_HEAD', label: 'Sales Head' },
-                                  { value: 'ADMIN', label: 'Admin' },
-                                  { value: 'WAREHOUSE', label: 'Warehouse' },
-                                  { value: 'BILLING_TEAM', label: 'Billing Team' },
-                                  { value: 'PROCUREMENT_TEAM', label: 'Procurement Team' },
-                                  { value: 'BILLING', label: 'Billing' }
-                                ]}
+                                options={assignableRoleOptions}
                                 statusColor="!px-3 !py-2 !bg-white dark:!bg-slate-800 border border-slate-200 dark:border-white/10 rounded-xl text-xs text-slate-900 dark:text-white font-medium"
                               />
                             </div>
@@ -3295,15 +3366,7 @@ const UsersList = () => {
                     <CustomDropdown
                       value={bulkSelectedRole}
                       onChange={(val) => setBulkSelectedRole(val)}
-                      options={[
-                        { value: 'SALES_EXECUTIVE', label: 'Sales Executive' },
-                        { value: 'SALES_HEAD', label: 'Sales Head' },
-                        { value: 'ADMIN', label: 'Admin' },
-                        { value: 'WAREHOUSE', label: 'Warehouse' },
-                        { value: 'BILLING_TEAM', label: 'Billing Team' },
-                        { value: 'PROCUREMENT_TEAM', label: 'Procurement Team' },
-                        { value: 'BILLING', label: 'Billing' }
-                      ]}
+                      options={assignableRoleOptions}
                       statusColor="!px-3.5 !py-2.5 !bg-slate-50 dark:!bg-slate-800/80 border border-slate-200 dark:border-white/10 rounded-xl text-xs font-semibold text-slate-900 dark:text-white"
                     />
                   </div>

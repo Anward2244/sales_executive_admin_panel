@@ -4,9 +4,11 @@ export const DEFAULT_ROLE_PERMISSIONS = {
     'VIEW_REPORTS',
     'VIEW_EMAIL_LOGS',
     'VIEW_PURCHASE_ORDERS',
+    'CREATE_PURCHASE_ORDERS',
     'APPROVE_PURCHASE_ORDERS',
     'REJECT_PURCHASE_ORDERS',
     'DISPATCH_PURCHASE_ORDERS',
+    'MODIFY_PURCHASE_ORDERS',
     'MANAGE_INVOICES',
     'VIEW_FIRMS',
     'MANAGE_FIRMS',
@@ -17,7 +19,17 @@ export const DEFAULT_ROLE_PERMISSIONS = {
     'MANAGE_PRODUCTS',
     'MANAGE_BRANDS',
     'MANAGE_CATEGORIES',
-    'MANAGE_BRAND_ROUTINGS'
+    'MANAGE_BRAND_ROUTINGS',
+    'VIEW_USERS',
+    'MANAGE_USERS',
+    'MANAGE_ROLES',
+    'MANAGE_USER_SESSIONS',
+    'MANAGE_SUPPORT_CHAT',
+    'MANAGE_PRODUCT_REQUESTS',
+    'BROADCAST_NOTIFICATIONS',
+    'MANAGE_EMAIL_SETTINGS',
+    'MANAGE_APP_SETTINGS',
+    'MANAGE_CUSTOM_FIELDS'
   ],
   billing_team: [
     'VIEW_DASHBOARD',
@@ -43,7 +55,10 @@ export const DEFAULT_ROLE_PERMISSIONS = {
     'VIEW_FIRMS',
     'VIEW_COMPANIES',
     'VIEW_PRODUCTS',
-    'VIEW_REPORTS'
+    'VIEW_REPORTS',
+    'VIEW_USERS',
+    'MANAGE_SUPPORT_CHAT',
+    'MANAGE_PRODUCT_REQUESTS'
   ],
   sales_executive: []
 };
@@ -112,7 +127,9 @@ export const isRouteAllowed = (path, userMenus = [], userRole = '') => {
   if (path === '/profile') return true;
 
   let checkPath = path;
-  if (path.startsWith('/users/permissions')) {
+  if (path.startsWith('/users/roles')) {
+    checkPath = '/users/roles';
+  } else if (path.startsWith('/users/permissions')) {
     checkPath = '/users/permissions';
   } else if (path.startsWith('/users/list/') || path.startsWith('/users/')) {
     checkPath = '/users';
@@ -136,10 +153,18 @@ export const isRouteAllowed = (path, userMenus = [], userRole = '') => {
     checkPath = '/notifications/emails';
   } else if (path.startsWith('/notifications')) {
     checkPath = '/notifications';
+  } else if (path.startsWith('/support-chat')) {
+    checkPath = '/support-chat';
+  } else if (path.startsWith('/custom-fields')) {
+    checkPath = '/custom-fields';
   } else if (path.startsWith('/brand-routings')) {
     checkPath = '/brand-routings';
   } else if (path.startsWith('/brands')) {
     checkPath = '/brands';
+  } else if (path.startsWith('/settings/maintenance') || path.startsWith('/maintenance')) {
+    checkPath = '/maintenance';
+  } else if (path.startsWith('/panel-settings') || path.startsWith('/settings')) {
+    checkPath = '/settings';
   } else if (path.startsWith('/purchase-orders/billing')) {
     checkPath = '/purchase-orders/billing';
   } else if (path.startsWith('/purchase-orders') || path.startsWith('/purchaseOrders') || path.startsWith('/orders')) {

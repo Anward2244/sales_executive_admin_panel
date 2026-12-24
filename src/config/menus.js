@@ -1,7 +1,7 @@
 import { 
   FiHome, FiGrid, FiBriefcase, FiServer, 
   FiBell, FiBox, FiShoppingCart, FiPieChart, FiUsers, FiSettings,
-  FiUserCheck, FiList, FiMail, FiGitBranch, FiUserPlus, FiTag, FiFileText, FiShield, FiTool
+  FiUserCheck, FiList, FiMail, FiGitBranch, FiUserPlus, FiTag, FiFileText, FiShield, FiTool, FiMessageSquare, FiKey, FiSliders
 } from 'react-icons/fi';
 import { filterAccessibleMenus } from '../utils/rbac';
 
@@ -17,10 +17,11 @@ const PAGES = {
     path: '/users',
     name: 'Users',
     icon: FiUsers,
-    adminOnly: true,
+    permissions: ['VIEW_USERS', 'MANAGE_USERS', 'MANAGE_ROLES', 'MANAGE_USER_SESSIONS'],
     subMenus: [
-      { path: '/users', name: 'All Users', icon: FiList, adminOnly: true },
-      { path: '/users/permissions', name: 'Permissions', icon: FiShield, adminOnly: true },
+      { path: '/users', name: 'All Users', icon: FiList, permissions: ['VIEW_USERS', 'MANAGE_USERS', 'MANAGE_USER_SESSIONS'] },
+      { path: '/users/roles', name: 'Roles', icon: FiKey, permissions: ['MANAGE_ROLES'] },
+      { path: '/users/permissions', name: 'Permissions', icon: FiShield, permissions: ['MANAGE_USERS', 'MANAGE_ROLES'] },
     ]
   },
   FIRMS: {
@@ -58,10 +59,11 @@ const PAGES = {
     path: '/brands',
     name: 'Brands',
     icon: FiTag,
+    baseRoles: ['procurement_team'],
     permissions: ['MANAGE_BRANDS', 'MANAGE_BRAND_ROUTINGS'],
     subMenus: [
-      { path: '/brands', name: 'All Brands', icon: FiList, permissions: ['MANAGE_BRANDS'] },
-      { path: '/brand-routings', name: 'Brand Routings', icon: FiGitBranch, permissions: ['MANAGE_BRAND_ROUTINGS'] },
+      { path: '/brands', name: 'All Brands', icon: FiList, baseRoles: ['procurement_team'], permissions: ['MANAGE_BRANDS'] },
+      { path: '/brand-routings', name: 'Brand Routings', icon: FiGitBranch, baseRoles: ['procurement_team'], permissions: ['MANAGE_BRAND_ROUTINGS'] },
     ]
   },
   PURCHASE_ORDERS: {
@@ -71,9 +73,11 @@ const PAGES = {
     baseRoles: ['sales_executive'],
     permissions: [
       'VIEW_PURCHASE_ORDERS',
+      'CREATE_PURCHASE_ORDERS',
       'APPROVE_PURCHASE_ORDERS',
       'REJECT_PURCHASE_ORDERS',
       'DISPATCH_PURCHASE_ORDERS',
+      'MODIFY_PURCHASE_ORDERS',
       'MANAGE_INVOICES',
     ],
     subMenus: [
@@ -84,9 +88,11 @@ const PAGES = {
         baseRoles: ['sales_executive'],
         permissions: [
           'VIEW_PURCHASE_ORDERS',
+          'CREATE_PURCHASE_ORDERS',
           'APPROVE_PURCHASE_ORDERS',
           'REJECT_PURCHASE_ORDERS',
           'DISPATCH_PURCHASE_ORDERS',
+          'MODIFY_PURCHASE_ORDERS',
         ],
       },
       {
@@ -101,11 +107,18 @@ const PAGES = {
     path: '/notifications',
     name: 'Notifications',
     icon: FiBell,
-    permissions: ['VIEW_EMAIL_LOGS'],
+    permissions: ['BROADCAST_NOTIFICATIONS', 'VIEW_EMAIL_LOGS', 'MANAGE_EMAIL_SETTINGS'],
     subMenus: [
-      { path: '/notifications', name: 'In-App Notifications', icon: FiBell, adminOnly: true },
-      { path: '/notifications/emails', name: 'Email Notifications', icon: FiMail, permissions: ['VIEW_EMAIL_LOGS'] },
+      { path: '/notifications', name: 'In-App Notifications', icon: FiBell, permissions: ['BROADCAST_NOTIFICATIONS'] },
+      { path: '/notifications/emails', name: 'Email Notifications', icon: FiMail, permissions: ['VIEW_EMAIL_LOGS', 'MANAGE_EMAIL_SETTINGS'] },
     ]
+  },
+  SUPPORT_CHAT: {
+    path: '/support-chat',
+    name: 'Support Chat',
+    icon: FiMessageSquare,
+    baseRoles: ['sales_executive'],
+    permissions: ['MANAGE_SUPPORT_CHAT'],
   },
   REPORTS: {
     path: '/reports',
@@ -113,17 +126,23 @@ const PAGES = {
     icon: FiPieChart,
     permissions: ['VIEW_REPORTS'],
   },
+  CUSTOM_FIELDS: {
+    path: '/custom-fields',
+    name: 'Custom Fields',
+    icon: FiSliders,
+    permissions: ['MANAGE_CUSTOM_FIELDS'],
+  },
   MAINTENANCE: {
     path: '/maintenance',
     name: 'Maintenance',
     icon: FiTool,
-    adminOnly: true,
+    permissions: ['MANAGE_APP_SETTINGS'],
   },
   SETTINGS: {
     path: '/settings',
     name: 'Settings',
     icon: FiSettings,
-    adminOnly: true,
+    permissions: ['MANAGE_APP_SETTINGS', 'MANAGE_EMAIL_SETTINGS'],
   },
 };
 
@@ -138,7 +157,9 @@ export const getAccessibleMenus = (userPermissions = [], userRole = '') => {
     PAGES.PRODUCTS,
     PAGES.PURCHASE_ORDERS,
     PAGES.NOTIFICATIONS,
+    PAGES.SUPPORT_CHAT,
     PAGES.REPORTS,
+    PAGES.CUSTOM_FIELDS,
     PAGES.MAINTENANCE,
     PAGES.SETTINGS,
   ];

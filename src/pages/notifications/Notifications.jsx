@@ -22,7 +22,8 @@ import {
   FiUsers,
   FiBellOff,
   FiLayers,
-  FiLoader
+  FiLoader,
+  FiMessageSquare
 } from 'react-icons/fi';
 import {
   MdDoneAll,
@@ -188,8 +189,9 @@ const Notifications = () => {
   const navigate = useNavigate();
   const searchInputRef = useRef(null);
   const { toast } = useToast();
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin';
+  const canBroadcast = isAdmin || Boolean(hasPermission?.('BROADCAST_NOTIFICATIONS'));
 
   // Top-level View Tab ('inbox' | 'devices')
   const [activeView, setActiveView] = useState('inbox');
@@ -317,15 +319,38 @@ const Notifications = () => {
     return formatDateDDMMYYYY(dateInput);
   };
 
+  // Check if item is a Support Chat event
+  const checkIsSupportChat = (notif) => {
+    if (!notif) return false;
+    const rawType = String(notif.type || '').toUpperCase();
+    const relType = String(notif.relatedEntityType || '').toUpperCase();
+    const titleText = String(notif.title || '').toUpperCase();
+    return (
+      rawType.includes('SUPPORT') ||
+      rawType.includes('CHAT') ||
+      relType.includes('SUPPORT') ||
+      relType.includes('CHAT') ||
+      relType.includes('CONVERSATION') ||
+      titleText.includes('SUPPORT REPLY') ||
+      titleText.includes('SUPPORT CHAT') ||
+      titleText.includes('SUPPORT MESSAGE') ||
+      Boolean(
+        notif.conversationId ||
+        notif.data?.conversationId ||
+        notif.metadata?.conversationId
+      )
+    );
+  };
+
   // Check if item is a Purchase Order event
   const checkIsPurchaseOrder = (notif) => {
-    if (!notif) return false;
+    if (!notif || checkIsSupportChat(notif)) return false;
     const rawType = (notif.type || '').toUpperCase();
     const relType = (notif.relatedEntityType || '').toUpperCase();
     return (
-      rawType.includes('PO') ||
+      /\bPO\b|_PO\b|\bPO_/.test(rawType) ||
       rawType.includes('PURCHASE') ||
-      relType.includes('PO') ||
+      /\bPO\b|_PO\b|\bPO_/.test(relType) ||
       relType.includes('PURCHASE') ||
       relType === 'ORDER' ||
       Boolean(notif.poNumber || notif.data?.poNumber || notif.metadata?.poNumber)
@@ -339,10 +364,29 @@ const Notifications = () => {
   };
 
   // Helper for Type styling & labels
-  const getTypeConfig = (type, relatedEntityType) => {
+  const getTypeConfig = (type, relatedEntityType, notif = null) => {
     const rawType = (type || relatedEntityType || '').toUpperCase();
 
-    if (rawType.includes('PO') || rawType.includes('PURCHASE') || rawType === 'ORDER') {
+    if (
+      rawType.includes('SUPPORT') ||
+      rawType.includes('CHAT') ||
+      rawType.includes('CONVERSATION') ||
+      (notif && checkIsSupportChat(notif))
+    ) {
+      return {
+        label: 'Support Chat',
+        icon: FiMessageSquare,
+        badgeClass: 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20',
+        activeRing: 'ring-indigo-500/30',
+        accentBar: 'bg-indigo-500'
+      };
+    }
+
+    if (
+      /\bPO\b|_PO\b|\bPO_/.test(rawType) ||
+      rawType.includes('PURCHASE') ||
+      rawType === 'ORDER'
+    ) {
       return {
         label: 'Purchase Order',
         icon: FiShoppingBag,
@@ -542,7 +586,7 @@ const Notifications = () => {
       const msg = response.data?.message || 'Device push status updated successfully!';
       setDeviceTokenSuccess(msg);
       toast.success(msg);
-      if (isAdmin && activeView === 'devices') {
+      if (canBroadcast && activeView === 'devices') {
         loadAdminDevicesStatus(devicesPage);
       }
       setTimeout(() => {
@@ -560,7 +604,7 @@ const Notifications = () => {
   // Load Admin Devices Push Status (GET /notifications/admin/devices-status)
   const loadAdminDevicesStatus = useCallback(
     async (pageToLoad = 1) => {
-      if (!isAdmin) return;
+      if (!canBroadcast) return;
       setDevicesLoading(true);
       setDevicesError(null);
       try {
@@ -583,11 +627,11 @@ const Notifications = () => {
         setDevicesLoading(false);
       }
     },
-    [isAdmin, devicesSearch, devicesPlatformFilter, devicesPushFilter]
+    [canBroadcast, devicesSearch, devicesPlatformFilter, devicesPushFilter]
   );
 
   useEffect(() => {
-    if (!isAdmin || activeView !== 'devices') return;
+    if (!canBroadcast || activeView !== 'devices') return;
     let cancelled = false;
     const timer = setTimeout(async () => {
       if (cancelled) return;
@@ -597,7 +641,7 @@ const Notifications = () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [isAdmin, activeView, devicesPage, loadAdminDevicesStatus]);
+  }, [canBroadcast, activeView, devicesPage, loadAdminDevicesStatus]);
 
   const handleOpenBroadcastModal = async (prefill = {}) => {
     setBroadcastError(null);
@@ -727,6 +771,29 @@ const Notifications = () => {
     }
 
     return { poNumber, firmName, amount };
+  };
+
+  const getNotificationConversationId = (notif) => {
+    if (!notif) return null;
+    return (
+      notif.conversationId ||
+      notif.data?.conversationId ||
+      notif.metadata?.conversationId ||
+      (String(notif.relatedEntityType || '').toUpperCase().includes('CONVERSATION') ||
+      String(notif.relatedEntityType || '').toUpperCase().includes('SUPPORT')
+        ? notif.relatedEntityId || notif.relatedEntity?._id || notif.relatedEntity?.id
+        : null)
+    );
+  };
+
+  const handleNavigateToSupportChat = (notif, e) => {
+    if (e) e.stopPropagation();
+    const conversationId = getNotificationConversationId(notif);
+    navigate(
+      conversationId
+        ? `/support-chat?conversationId=${encodeURIComponent(conversationId)}`
+        : '/support-chat'
+    );
   };
 
   const handleNavigateToPO = (notif, e) => {
@@ -968,8 +1035,8 @@ const Notifications = () => {
               <span>Device & Token</span>
             </button>
 
-            {/* Broadcast Notification (Admin Only) */}
-            {isAdmin && (
+            {/* Broadcast Notification (Admin / BROADCAST_NOTIFICATIONS) */}
+            {canBroadcast && (
               <button
                 type="button"
                 onClick={() => handleOpenBroadcastModal()}
@@ -995,7 +1062,7 @@ const Notifications = () => {
       />
 
       {/* Admin View Switcher (Inbox vs Device Push Status & Versions) */}
-      {isAdmin && (
+      {canBroadcast && (
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <SegmentedTabs
             tabs={[
@@ -1016,7 +1083,7 @@ const Notifications = () => {
         </div>
       )}
 
-      {activeView === 'devices' && isAdmin ? (
+      {activeView === 'devices' && canBroadcast ? (
         <div className="space-y-5">
           {/* Summary KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -1501,7 +1568,7 @@ const Notifications = () => {
                 const itemId = item._id || item.id || `notif-${idx}`;
                 const isSelected = selectedNotificationId === itemId;
                 const isRead = Boolean(item.isRead);
-                const typeConfig = getTypeConfig(item.type, item.relatedEntityType);
+                const typeConfig = getTypeConfig(item.type, item.relatedEntityType, item);
                 const { poNumber, firmName, amount } = parseNotificationDetails(item);
 
                 const displayTitle = firmName || item.title || 'Notification';
@@ -1631,9 +1698,11 @@ const Notifications = () => {
                 const isRead = Boolean(selectedNotification.isRead);
                 const typeConfig = getTypeConfig(
                   selectedNotification.type,
-                  selectedNotification.relatedEntityType
+                  selectedNotification.relatedEntityType,
+                  selectedNotification
                 );
                 const TypeIcon = typeConfig.icon;
+                const isSupportChat = checkIsSupportChat(selectedNotification);
                 const isPO = checkIsPurchaseOrder(selectedNotification);
                 const poNum = getNotificationPoNumber(selectedNotification);
                 const { poNumber: parsedPo, firmName: parsedFirm, amount: parsedAmt } = parseNotificationDetails(selectedNotification);
@@ -1734,6 +1803,34 @@ const Notifications = () => {
                         )}
                       </div>
 
+                      {/* Support Chat CTA Card */}
+                      {isSupportChat && (
+                        <div className="p-4 rounded-2xl bg-indigo-500/5 dark:bg-indigo-950/20 border border-indigo-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-lg font-bold shrink-0">
+                              <FiMessageSquare />
+                            </div>
+                            <div>
+                              <span className="font-bold text-slate-900 dark:text-white text-sm block">
+                                Support Conversation
+                              </span>
+                              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                                Open the chat thread to view full history and reply.
+                              </p>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={(e) => handleNavigateToSupportChat(selectedNotification, e)}
+                            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                          >
+                            <span>Open Support Chat</span>
+                            <FiExternalLink className="text-xs" />
+                          </button>
+                        </div>
+                      )}
+
                       {/* PO Primary Details & CTA Card (if PO) */}
                       {isPO && (
                         <div className="p-4 rounded-2xl bg-emerald-500/5 dark:bg-emerald-950/20 border border-emerald-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1831,6 +1928,16 @@ const Notifications = () => {
                         <kbd className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-[10px] font-mono text-slate-700 dark:text-slate-300">↓</kbd> or <kbd className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-[10px] font-mono text-slate-700 dark:text-slate-300">j</kbd>/<kbd className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-[10px] font-mono text-slate-700 dark:text-slate-300">k</kbd> to step
                       </span>
 
+                      {isSupportChat && (
+                        <button
+                          type="button"
+                          onClick={(e) => handleNavigateToSupportChat(selectedNotification, e)}
+                          className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <span>Go to Support Chat</span>
+                          <FiArrowRight className="text-xs" />
+                        </button>
+                      )}
                       {isPO && (
                         <button
                           type="button"
@@ -1929,6 +2036,21 @@ const Notifications = () => {
                     {selectedNotification.message || 'No additional details provided.'}
                   </p>
                 </div>
+
+                {checkIsSupportChat(selectedNotification) && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      setIsMobileDetailOpen(false);
+                      handleNavigateToSupportChat(selectedNotification, e);
+                    }}
+                    className="w-full py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-indigo-600/20"
+                  >
+                    <FiMessageSquare className="text-sm" />
+                    <span>Open Support Chat</span>
+                    <FiArrowRight className="text-xs" />
+                  </button>
+                )}
 
                 {checkIsPurchaseOrder(selectedNotification) && (
                   <button

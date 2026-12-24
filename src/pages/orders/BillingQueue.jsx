@@ -1508,7 +1508,7 @@ const BillingQueue = () => {
                                     title={invoiceMeta ? 'Update Existing Invoice (PUT /invoice)' : 'Upload Invoice (POST /invoice)'}
                                   >
                                     {invoiceMeta ? <FiEdit2 size={12} /> : <FiUploadCloud size={12} />}
-                                    <span>{invoiceMeta ? 'Edit Inv' : 'Bill'}</span>
+                                    <span>{invoiceMeta ? 'Edit Inv' : 'Invoice'}</span>
                                   </button>
                                 )}
 

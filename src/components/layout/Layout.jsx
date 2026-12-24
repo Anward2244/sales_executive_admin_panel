@@ -444,16 +444,38 @@ const Layout = () => {
     };
   }, []);
 
-  const isPurchaseOrderNotification = (item) => {
+  const isSupportChatNotification = (item) => {
     if (!item) return false;
     const rawType = String(item.type || '').toUpperCase();
     const relType = String(item.relatedEntityType || '').toUpperCase();
     const titleText = String(item.title || '').toUpperCase();
     return (
-      rawType.includes('PO') ||
+      rawType.includes('SUPPORT') ||
+      rawType.includes('CHAT') ||
+      relType.includes('SUPPORT') ||
+      relType.includes('CHAT') ||
+      relType.includes('CONVERSATION') ||
+      titleText.includes('SUPPORT REPLY') ||
+      titleText.includes('SUPPORT CHAT') ||
+      titleText.includes('SUPPORT MESSAGE') ||
+      Boolean(
+        item.conversationId ||
+        item.data?.conversationId ||
+        item.metadata?.conversationId
+      )
+    );
+  };
+
+  const isPurchaseOrderNotification = (item) => {
+    if (!item || isSupportChatNotification(item)) return false;
+    const rawType = String(item.type || '').toUpperCase();
+    const relType = String(item.relatedEntityType || '').toUpperCase();
+    const titleText = String(item.title || '').toUpperCase();
+    return (
+      /\bPO\b|_PO\b|\bPO_/.test(rawType) ||
       rawType.includes('PURCHASE') ||
       rawType.includes('ORDER') ||
-      relType.includes('PO') ||
+      /\bPO\b|_PO\b|\bPO_/.test(relType) ||
       relType.includes('PURCHASE') ||
       relType === 'ORDER' ||
       titleText.includes('PURCHASE ORDER') ||
@@ -463,6 +485,19 @@ const Layout = () => {
   };
 
   const getNotificationTargetPath = (item) => {
+    if (isSupportChatNotification(item)) {
+      const conversationId =
+        item.conversationId ||
+        item.data?.conversationId ||
+        item.metadata?.conversationId ||
+        (String(item.relatedEntityType || '').toUpperCase().includes('CONVERSATION') ||
+        String(item.relatedEntityType || '').toUpperCase().includes('SUPPORT')
+          ? item.relatedEntityId || item.relatedEntity?._id || item.relatedEntity?.id
+          : null);
+      return conversationId
+        ? `/support-chat?conversationId=${encodeURIComponent(conversationId)}`
+        : '/support-chat';
+    }
     if (!isPurchaseOrderNotification(item)) return '/notifications';
     const currentMenus = getAccessibleMenus(userPermissions, user?.role);
     const canAllOrders = isRouteAllowed('/purchase-orders', currentMenus, user?.role);
@@ -525,14 +560,19 @@ const Layout = () => {
       .filter((n) => !n.isRead)
       .slice(0, 5)
       .forEach((item) => {
+        const isChat = isSupportChatNotification(item);
         const isPO = isPurchaseOrderNotification(item);
         list.unshift({
           id: `inapp-${item._id || item.id}`,
           title: item.title || 'Notification',
           description: item.message || 'New system update.',
           path: getNotificationTargetPath(item),
-          icon: isPO ? <FiPackage /> : <FiBell />,
-          color: isPO ? 'text-cyan-400 bg-cyan-500/10' : 'text-blue-400 bg-blue-500/10'
+          icon: isChat ? <FiMessageSquare /> : isPO ? <FiPackage /> : <FiBell />,
+          color: isChat
+            ? 'text-indigo-500 bg-indigo-500/10'
+            : isPO
+              ? 'text-cyan-400 bg-cyan-500/10'
+              : 'text-blue-400 bg-blue-500/10'
         });
       });
 
@@ -881,6 +921,7 @@ const Layout = () => {
   };
 
   const userMenus = getAccessibleMenus(userPermissions, user?.role);
+  const canAccessSettings = isAdmin || isRouteAllowed('/settings', userMenus, user?.role);
   const isExpanded = isHovered || isMobileMenuOpen;
 
   return (
@@ -1142,7 +1183,7 @@ const Layout = () => {
                   >
                     View All Notifications &rarr;
                   </Link>
-                  {isAdmin && (
+                  {canAccessSettings && (
                     <Link
                       to="/settings"
                       onClick={() => setIsNotificationsDropdownOpen(false)}
@@ -1249,7 +1290,7 @@ const Layout = () => {
                 >
                   <FiUser className="mr-2" /> Profile
                 </Link>
-                {isAdmin && (
+                {canAccessSettings && (
                   <Link
                     to="/settings"
                     data-nav-menu="true"
@@ -1672,7 +1713,7 @@ const Layout = () => {
                           <p className="text-[10px] text-slate-500">Please enable notifications in your browser address bar settings.</p>
                         </div>
                       </div>
-                      {isAdmin && (
+                      {canAccessSettings && (
                         <Link
                           to="/settings"
                           onClick={() => setIsNotificationsDropdownOpen(false)}
@@ -1759,7 +1800,7 @@ const Layout = () => {
                     >
                       View All Notifications &rarr;
                     </Link>
-                    {isAdmin && (
+                    {canAccessSettings && (
                       <Link
                         to="/settings"
                         onClick={() => setIsNotificationsDropdownOpen(false)}
@@ -1840,7 +1881,7 @@ const Layout = () => {
                   >
                     <FiUser className="mr-2.5 text-sm" /> Profile
                   </Link>
-                  {isAdmin && (
+                  {canAccessSettings && (
                     <Link
                       to="/settings"
                       data-nav-menu="true"

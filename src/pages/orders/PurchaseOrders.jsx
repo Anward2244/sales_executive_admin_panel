@@ -192,6 +192,10 @@ const PurchaseOrders = () => {
   const { toast } = useToast();
   const isAdmin = !user?.role || String(user?.role).toLowerCase() === 'admin';
   const canViewAllOrders = isAdmin || Boolean(hasPermission?.('VIEW_PURCHASE_ORDERS'));
+  const canCreateOrders =
+    isAdmin ||
+    String(user?.role).toLowerCase() === 'sales_executive' ||
+    Boolean(hasPermission?.('CREATE_PURCHASE_ORDERS'));
   const canApproveOrders = isAdmin || Boolean(hasPermission?.('APPROVE_PURCHASE_ORDERS'));
   const canRejectOrders = isAdmin || Boolean(hasPermission?.('REJECT_PURCHASE_ORDERS'));
   const canDispatchOrders = isAdmin || Boolean(hasPermission?.('DISPATCH_PURCHASE_ORDERS'));
@@ -1548,14 +1552,16 @@ const PurchaseOrders = () => {
                 </span>
               )}
             </button>
-            <button
-              type="button"
-              onClick={handleOpenCreateModal}
-              className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition-all shadow-lg shadow-blue-600/25 cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
-            >
-              <FiPlus className="text-base" />
-              <span>Create Purchase Order</span>
-            </button>
+            {canCreateOrders && (
+              <button
+                type="button"
+                onClick={handleOpenCreateModal}
+                className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition-all shadow-lg shadow-blue-600/25 cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
+              >
+                <FiPlus className="text-base" />
+                <span>Create Purchase Order</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -2296,7 +2302,7 @@ const PurchaseOrders = () => {
                                 ? 'No purchase orders matched your search or status criteria.'
                                 : 'No purchase orders have been created yet.'}
                             </p>
-                            {!searchTerm && statusFilter === 'all' && (
+                            {canCreateOrders && !searchTerm && statusFilter === 'all' && (
                               <button
                                 type="button"
                                 onClick={handleOpenCreateModal}

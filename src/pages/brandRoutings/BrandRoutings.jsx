@@ -48,6 +48,7 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { SkeletonPulse } from '@/components/ui/Skeleton';
 import { useConfirm } from '@/context/ConfirmationContext';
 import { useToast } from '@/context/ToastContext';
+import { useAuth } from '@/context/AuthContext';
 
 // Regional presets for fast territory assignment
 const REGION_PRESETS = [
@@ -107,6 +108,9 @@ export const getBrandColor = (brand) => {
 
 const BrandRoutings = () => {
   const { confirm } = useConfirm() || {};
+  const { user, hasPermission } = useAuth() || {};
+  const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin';
+  const canManageBrandRoutings = isAdmin || Boolean(hasPermission?.('MANAGE_BRAND_ROUTINGS'));
 
   // Main Data States
   const [matrixData, setMatrixData] = useState([]);
@@ -952,24 +956,28 @@ const BrandRoutings = () => {
             <span>Test Route</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleOpenBulkModal}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-xs font-semibold text-slate-800 dark:text-slate-200 transition-all cursor-pointer shadow-md"
-            title="Bulk batch import/export"
-          >
-            <FiUploadCloud className="text-xs text-purple-600 dark:text-purple-400" />
-            <span>Bulk Batch</span>
-          </button>
+          {canManageBrandRoutings && (
+            <>
+              <button
+                type="button"
+                onClick={handleOpenBulkModal}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-xs font-semibold text-slate-800 dark:text-slate-200 transition-all cursor-pointer shadow-md"
+                title="Bulk batch import/export"
+              >
+                <FiUploadCloud className="text-xs text-purple-600 dark:text-purple-400" />
+                <span>Bulk Batch</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => handleOpenConfigure()}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-md shadow-blue-500/20 cursor-pointer"
-          >
-            <FiPlus className="text-sm stroke-[3]" />
-            <span>Configure Brand</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => handleOpenConfigure()}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-md shadow-blue-500/20 cursor-pointer"
+              >
+                <FiPlus className="text-sm stroke-[3]" />
+                <span>Configure Brand</span>
+              </button>
+            </>
+          )}
         </div>
       </PageHeader>
 
@@ -1313,14 +1321,16 @@ const BrandRoutings = () => {
                       <span className="hidden sm:inline">Test</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => handleOpenConfigure(brandGroup)}
-                      className="px-2.5 py-1 rounded-lg text-xs font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 transition-colors cursor-pointer flex items-center gap-1"
-                    >
-                      <FiEdit2 className="text-[10px]" />
-                      <span>Edit Rules</span>
-                    </button>
+                    {canManageBrandRoutings && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenConfigure(brandGroup)}
+                        className="px-2.5 py-1 rounded-lg text-xs font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 transition-colors cursor-pointer flex items-center gap-1"
+                      >
+                        <FiEdit2 className="text-[10px]" />
+                        <span>Edit Rules</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1464,7 +1474,7 @@ const BrandRoutings = () => {
                             P{rule.priority !== undefined ? rule.priority : 10}
                           </span>
 
-                          {rule._id && (
+                          {canManageBrandRoutings && rule._id && (
                             <button
                               type="button"
                               onClick={() => handleDeleteRule(rule._id, `Rule for ${rule.brand || brandGroup.brand} (${compName})`)}
@@ -1612,33 +1622,37 @@ const BrandRoutings = () => {
                       </td>
 
                       <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const group = matrixData.find((g) => g.brand === rule.brand);
-                              handleOpenConfigure(group || { brand: rule.brand, rules: [rule] });
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-bold text-xs transition-colors cursor-pointer"
-                          >
-                            Edit
-                          </button>
-                          {rule._id && (
+                        {canManageBrandRoutings ? (
+                          <div className="flex items-center justify-end gap-1.5">
                             <button
                               type="button"
-                              onClick={() => handleDeleteRule(rule._id, `Rule for ${rule.brand} (${compName})`)}
-                              disabled={deletingRuleId === rule._id}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-50"
-                              title="Delete this routing rule"
+                              onClick={() => {
+                                const group = matrixData.find((g) => g.brand === rule.brand);
+                                handleOpenConfigure(group || { brand: rule.brand, rules: [rule] });
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-bold text-xs transition-colors cursor-pointer"
                             >
-                              {deletingRuleId === rule._id ? (
-                                <FiRefreshCw className="animate-spin text-xs" />
-                              ) : (
-                                <FiTrash2 size={13} />
-                              )}
+                              Edit
                             </button>
-                          )}
-                        </div>
+                            {rule._id && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteRule(rule._id, `Rule for ${rule.brand} (${compName})`)}
+                                disabled={deletingRuleId === rule._id}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-50"
+                                title="Delete this routing rule"
+                              >
+                                {deletingRuleId === rule._id ? (
+                                  <FiRefreshCw className="animate-spin text-xs" />
+                                ) : (
+                                  <FiTrash2 size={13} />
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] font-medium text-slate-400">Read-only</span>
+                        )}
                       </td>
                     </tr>
                   );

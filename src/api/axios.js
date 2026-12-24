@@ -628,6 +628,62 @@ export const updateUserPermissionsApi = async (id, permissions = []) => {
   }
 };
 
+// Roles Management APIs
+export const getRolesApi = async (params = {}) => {
+  try {
+    return await api.get('/v1/roles', { params });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/roles', { params });
+    }
+    throw err;
+  }
+};
+
+export const getRoleByIdApi = async (id) => {
+  try {
+    return await api.get(`/v1/roles/${id}`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get(`/roles/${id}`);
+    }
+    throw err;
+  }
+};
+
+export const createRoleApi = async (roleData) => {
+  try {
+    return await api.post('/v1/roles', roleData);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/roles', roleData);
+    }
+    throw err;
+  }
+};
+
+export const updateRoleApi = async (id, roleData) => {
+  try {
+    return await api.patch(`/v1/roles/${id}`, roleData);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch(`/roles/${id}`, roleData);
+    }
+    throw err;
+  }
+};
+
+export const deleteRoleApi = async (id) => {
+  try {
+    return await api.delete(`/v1/roles/${id}`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.delete(`/roles/${id}`);
+    }
+    throw err;
+  }
+};
+
 export const forceLogoutUserApi = async (id, payload = {}) => {
   const body = {
     reason: payload.reason || 'Session reset by Administrator',
@@ -1290,6 +1346,142 @@ export const deleteBrandRoutingApi = async (id) => {
   } catch (err) {
     if (err.response?.status === 404) {
       return await api.delete(`/brand-routings/${enc}`);
+    }
+    throw err;
+  }
+};
+
+// Support Chat APIs
+export const getMySupportChatApi = async () => {
+  try {
+    return await api.get('/v1/support-chat/my');
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/support-chat/my');
+    }
+    throw err;
+  }
+};
+
+export const sendMySupportMessageApi = async (payload) => {
+  try {
+    return await api.post('/v1/support-chat/my/messages', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/support-chat/my/messages', payload);
+    }
+    throw err;
+  }
+};
+
+export const getSupportConversationsApi = async (params = {}) => {
+  try {
+    return await api.get('/v1/support-chat', { params });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/support-chat', { params });
+    }
+    throw err;
+  }
+};
+
+export const getSupportConversationMessagesApi = async (conversationId, params = {}) => {
+  try {
+    return await api.get(`/v1/support-chat/${conversationId}/messages`, { params });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get(`/support-chat/${conversationId}/messages`, { params });
+    }
+    throw err;
+  }
+};
+
+export const sendSupportReplyApi = async (conversationId, payload) => {
+  try {
+    return await api.post(`/v1/support-chat/${conversationId}/messages`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/support-chat/${conversationId}/messages`, payload);
+    }
+    throw err;
+  }
+};
+
+export const updateSupportConversationStatusApi = async (conversationId, status) => {
+  try {
+    return await api.patch(`/v1/support-chat/${conversationId}/status`, { status });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch(`/support-chat/${conversationId}/status`, { status });
+    }
+    throw err;
+  }
+};
+
+// Custom Fields APIs
+export const getCustomFieldsApi = async (params = {}) => {
+  try {
+    return await api.get('/v1/custom-fields', { params });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/custom-fields', { params });
+    }
+    throw err;
+  }
+};
+
+export const getCustomFieldsSchemaApi = async (entityType) => {
+  const enc = encodeURIComponent(entityType);
+  try {
+    return await api.get(`/v1/custom-fields/schema/${enc}`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get(`/custom-fields/schema/${enc}`);
+    }
+    throw err;
+  }
+};
+
+export const createCustomFieldApi = async (payload) => {
+  try {
+    return await api.post('/v1/custom-fields', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/custom-fields', payload);
+    }
+    throw err;
+  }
+};
+
+export const reorderCustomFieldsApi = async (entityType, orderedIds = []) => {
+  const payload = { entityType, orderedIds };
+  try {
+    return await api.patch('/v1/custom-fields/reorder', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch('/custom-fields/reorder', payload);
+    }
+    throw err;
+  }
+};
+
+export const updateCustomFieldApi = async (id, payload) => {
+  try {
+    return await api.patch(`/v1/custom-fields/${id}`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch(`/custom-fields/${id}`, payload);
+    }
+    throw err;
+  }
+};
+
+export const deleteCustomFieldApi = async (id) => {
+  try {
+    return await api.delete(`/v1/custom-fields/${id}`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.delete(`/custom-fields/${id}`);
     }
     throw err;
   }
