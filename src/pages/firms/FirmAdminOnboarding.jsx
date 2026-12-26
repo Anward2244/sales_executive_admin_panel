@@ -10,7 +10,7 @@ import {
   FiFileText, FiCreditCard, FiExternalLink, FiShield,
   FiAward, FiGlobe, FiCalendar, FiMaximize2, FiFilter,
   FiUsers, FiTrendingUp, FiHash, FiMail, FiPercent,
-  FiUserPlus
+  FiUserPlus, FiUploadCloud
 } from 'react-icons/fi';
 import * as XLSX from 'xlsx';
 import { formatDateDDMMYYYY } from '@/utils/dateUtils';
@@ -27,7 +27,9 @@ import {
   getFirmCreatorsApi,
   getFirmsByCreatorApi,
   getCompaniesApi,
-  getUsersApi
+  getUsersApi,
+  uploadSingleFileApi,
+  extractUploadedFileUrl
 } from '@/api/axios';
 import { formatEntityCode, formatPhone, formatGSTIN, formatPincode } from '@/utils/formatters';
 import { validateEntityCode, validatePhone, validateEmail, validateGSTIN, validatePincode } from '@/utils/validators';
@@ -172,6 +174,131 @@ const FirmAdminOnboarding = () => {
   const [onboardFormErrors, setOnboardFormErrors] = useState({});
   const [onboardSubmitting, setOnboardSubmitting] = useState(false);
   const [onboardApiError, setOnboardApiError] = useState('');
+  const [docUploading, setDocUploading] = useState({});
+  const [docUploadErrors, setDocUploadErrors] = useState({});
+
+  const isAnyDocUploading = useMemo(
+    () => Object.values(docUploading).some(Boolean),
+    [docUploading]
+  );
+
+  const handleDocumentFileUpload = async (fieldKey, file, folder = 'documents') => {
+    if (!file) return;
+    const maxBytes = 15 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setDocUploadErrors((prev) => ({
+        ...prev,
+        [fieldKey]: 'File size must be 15MB or less.'
+      }));
+      return;
+    }
+
+    setDocUploadErrors((prev) => ({ ...prev, [fieldKey]: '' }));
+    setDocUploading((prev) => ({ ...prev, [fieldKey]: true }));
+    try {
+      const res = await uploadSingleFileApi(file, folder);
+      const uploadedUrl = extractUploadedFileUrl(res);
+      if (!uploadedUrl) {
+        throw new Error('Upload succeeded but no file URL was returned.');
+      }
+      setOnboardFormData((prev) => ({ ...prev, [fieldKey]: uploadedUrl }));
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to upload file.';
+      setDocUploadErrors((prev) => ({ ...prev, [fieldKey]: msg }));
+    } finally {
+      setDocUploading((prev) => ({ ...prev, [fieldKey]: false }));
+    }
+  };
+
+  const renderDocumentUploadField = ({
+    label,
+    fieldKey,
+    placeholder,
+    folder = 'documents',
+    accept = '.pdf,.png,.jpg,.jpeg,.webp,.doc,.docx',
+    colSpan = ''
+  }) => {
+    const value = onboardFormData[fieldKey] || '';
+    const isUploading = Boolean(docUploading[fieldKey]);
+    const uploadError = docUploadErrors[fieldKey];
+    const inputId = `onboard-file-${fieldKey}`;
+
+    return (
+      <div className={colSpan}>
+        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+          {label}
+        </label>
+        <div className="flex items-center gap-1.5">
+          <input
+            type="text"
+            placeholder={placeholder}
+            value={value}
+            onChange={(e) => {
+              setOnboardFormData((prev) => ({ ...prev, [fieldKey]: e.target.value }));
+              if (uploadError) setDocUploadErrors((prev) => ({ ...prev, [fieldKey]: '' }));
+            }}
+            className="flex-1 min-w-0 px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+          />
+          <input
+            id={inputId}
+            type="file"
+            accept={accept}
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) handleDocumentFileUpload(fieldKey, file, folder);
+              e.target.value = '';
+            }}
+          />
+          <label
+            htmlFor={inputId}
+            title="Upload file (PDF, DOC, JPG, PNG, WEBP up to 15MB)"
+            className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-[11px] font-bold border transition-colors shrink-0 ${
+              isUploading
+                ? 'bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400 cursor-wait'
+                : 'bg-blue-50 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/30 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-500/20 cursor-pointer'
+            }`}
+          >
+            {isUploading ? (
+              <FiLoader className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <FiUploadCloud className="w-3.5 h-3.5" />
+            )}
+            <span className="hidden sm:inline">{isUploading ? 'Uploading' : 'Upload'}</span>
+          </label>
+          {value && (
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  setDocPreviewModal({
+                    isOpen: true,
+                    title: label,
+                    url: value
+                  })
+                }
+                title="Preview document"
+                className="p-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100/70 dark:bg-white/5 text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer shrink-0"
+              >
+                <FiEye className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setOnboardFormData((prev) => ({ ...prev, [fieldKey]: '' }))}
+                title="Remove document URL"
+                className="p-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100/70 dark:bg-white/5 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer shrink-0"
+              >
+                <FiX className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
+        </div>
+        {uploadError && (
+          <p className="text-[11px] text-rose-500 mt-1">{uploadError}</p>
+        )}
+      </div>
+    );
+  };
 
   // 1. Fetch Onboarding Stats & Creators Data
   const isFetchingRef = useRef(false);
@@ -705,6 +832,17 @@ const FirmAdminOnboarding = () => {
     setOnboardApiError('');
 
     try {
+      const toApiPhone = (val) => {
+        const digits = formatPhone(val);
+        return digits ? `+91${digits}` : undefined;
+      };
+      const parsedCreditDays =
+        onboardFormData.creditDays === '' ||
+        onboardFormData.creditDays === null ||
+        onboardFormData.creditDays === undefined
+          ? 30
+          : Number(onboardFormData.creditDays);
+
       const payload = {
         companyId: onboardFormData.companyId,
         firmName: onboardFormData.firmName.trim(),
@@ -718,11 +856,11 @@ const FirmAdminOnboarding = () => {
         pincode: onboardFormData.pincode.trim(),
         contactPerson: onboardFormData.contactPerson.trim(),
         designation: onboardFormData.designation.trim() || undefined,
-        phone: formatPhone(onboardFormData.phone),
-        alternatePhone: onboardFormData.alternatePhone ? formatPhone(onboardFormData.alternatePhone) : undefined,
+        phone: toApiPhone(onboardFormData.phone),
+        alternatePhone: onboardFormData.alternatePhone ? toApiPhone(onboardFormData.alternatePhone) : undefined,
         email: onboardFormData.email.trim().toLowerCase(),
         website: onboardFormData.website.trim() || undefined,
-        creditDays: Number(onboardFormData.creditDays) || 30,
+        creditDays: Number.isFinite(parsedCreditDays) ? parsedCreditDays : 30,
         creditLimit: Number(onboardFormData.creditLimit) || 0,
         cashDiscount: Number(onboardFormData.cashDiscount) || 0,
         panNumber: onboardFormData.panNumber.trim().toUpperCase() || undefined,
@@ -2353,18 +2491,11 @@ const FirmAdminOnboarding = () => {
                     </div>
 
                     {/* GST Certificate URL */}
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        GST Certificate URL / Path
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="/uploads/documents/gst_123.pdf"
-                        value={onboardFormData.gstCertificateUrl}
-                        onChange={(e) => setOnboardFormData((prev) => ({ ...prev, gstCertificateUrl: e.target.value }))}
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                      />
-                    </div>
+                    {renderDocumentUploadField({
+                      label: 'GST Certificate',
+                      fieldKey: 'gstCertificateUrl',
+                      placeholder: '/uploads/documents/gst_123.pdf'
+                    })}
 
                     {/* PAN */}
                     <div>
@@ -2382,18 +2513,11 @@ const FirmAdminOnboarding = () => {
                     </div>
 
                     {/* PAN Card URL */}
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        PAN Card URL / Path
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="/uploads/documents/pan_123.pdf"
-                        value={onboardFormData.panCardUrl}
-                        onChange={(e) => setOnboardFormData((prev) => ({ ...prev, panCardUrl: e.target.value }))}
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                      />
-                    </div>
+                    {renderDocumentUploadField({
+                      label: 'PAN Card',
+                      fieldKey: 'panCardUrl',
+                      placeholder: '/uploads/documents/pan_123.pdf'
+                    })}
 
                     {/* TAN */}
                     <div>
@@ -2410,18 +2534,11 @@ const FirmAdminOnboarding = () => {
                     </div>
 
                     {/* TAN Certificate URL */}
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        TAN Certificate URL / Path
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="/uploads/documents/tan_123.pdf"
-                        value={onboardFormData.tanCertificateUrl}
-                        onChange={(e) => setOnboardFormData((prev) => ({ ...prev, tanCertificateUrl: e.target.value }))}
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                      />
-                    </div>
+                    {renderDocumentUploadField({
+                      label: 'TAN Certificate',
+                      fieldKey: 'tanCertificateUrl',
+                      placeholder: '/uploads/documents/tan_123.pdf'
+                    })}
 
                     {/* MSME */}
                     <div className="sm:col-span-2">
@@ -2491,18 +2608,11 @@ const FirmAdminOnboarding = () => {
                     </div>
 
                     {/* Cancelled Cheque URL */}
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        Cancelled Cheque URL / Path
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="/uploads/documents/cheque_123.jpg"
-                        value={onboardFormData.cancelledChequeUrl}
-                        onChange={(e) => setOnboardFormData((prev) => ({ ...prev, cancelledChequeUrl: e.target.value }))}
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                      />
-                    </div>
+                    {renderDocumentUploadField({
+                      label: 'Cancelled Cheque',
+                      fieldKey: 'cancelledChequeUrl',
+                      placeholder: '/uploads/documents/cheque_123.jpg'
+                    })}
                   </div>
                 </div>
 
@@ -2543,18 +2653,13 @@ const FirmAdminOnboarding = () => {
                     </div>
 
                     {/* Seal / Signature URL */}
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        Company Seal or Signature URL / Path
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="/uploads/documents/seal_123.png"
-                        value={onboardFormData.companySealOrSignatureUrl}
-                        onChange={(e) => setOnboardFormData((prev) => ({ ...prev, companySealOrSignatureUrl: e.target.value }))}
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                      />
-                    </div>
+                    {renderDocumentUploadField({
+                      label: 'Company Seal or Signature',
+                      fieldKey: 'companySealOrSignatureUrl',
+                      placeholder: '/uploads/documents/seal_123.png',
+                      accept: '.png,.jpg,.jpeg,.webp,.pdf',
+                      colSpan: 'sm:col-span-2'
+                    })}
 
                     {/* Declaration Agreed */}
                     <div className="sm:col-span-2 pt-1">
@@ -2596,7 +2701,7 @@ const FirmAdminOnboarding = () => {
                 <button
                   type="submit"
                   form="adminOnboardForm"
-                  disabled={onboardSubmitting}
+                  disabled={onboardSubmitting || isAnyDocUploading}
                   className="px-5 py-2 text-xs font-bold text-white rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-md shadow-blue-500/20 hover:shadow-lg transition-all flex items-center gap-2 cursor-pointer active:scale-95 disabled:opacity-50"
                 >
                   {onboardSubmitting ? (

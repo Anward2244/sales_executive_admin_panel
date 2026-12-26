@@ -684,6 +684,28 @@ export const deleteRoleApi = async (id) => {
   }
 };
 
+export const upsertRoleCredentialsApi = async (id, payload) => {
+  try {
+    return await api.post(`/v1/roles/${id}/credentials`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/roles/${id}/credentials`, payload);
+    }
+    throw err;
+  }
+};
+
+export const updateRolePasswordApi = async (id, payload) => {
+  try {
+    return await api.patch(`/v1/roles/${id}/password`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch(`/roles/${id}/password`, payload);
+    }
+    throw err;
+  }
+};
+
 export const forceLogoutUserApi = async (id, payload = {}) => {
   const body = {
     reason: payload.reason || 'Session reset by Administrator',
@@ -1552,5 +1574,57 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+// Generic File Upload APIs (Documents / Images / Digital Stamps)
+export const extractUploadedFileUrl = (response) => {
+  const body = response?.data || {};
+  const data = body.data ?? body;
+  if (typeof data === 'string') return data;
+  return data?.url || data?.path || data?.fileUrl || data?.location || body?.url || body?.path || '';
+};
+
+export const uploadSingleFileApi = async (file, folder = 'documents') => {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (folder) formData.append('folder', folder);
+  try {
+    return await api.post('/v1/upload/single', formData);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/upload/single', formData);
+    }
+    throw err;
+  }
+};
+
+export const uploadMultipleFilesApi = async (files, folder = 'documents') => {
+  const formData = new FormData();
+  Array.from(files || []).slice(0, 10).forEach((file) => {
+    formData.append('files', file);
+  });
+  if (folder) formData.append('folder', folder);
+  try {
+    return await api.post('/v1/upload/multiple', formData);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/upload/multiple', formData);
+    }
+    throw err;
+  }
+};
+
+export const uploadPublicFileApi = async (file, folder = 'documents') => {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (folder) formData.append('folder', folder);
+  try {
+    return await api.post('/v1/upload/public', formData);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/upload/public', formData);
+    }
+    throw err;
+  }
+};
 
 export { api };

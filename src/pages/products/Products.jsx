@@ -139,6 +139,24 @@ const INITIAL_PRODUCT_FORM = {
   variants: []
 };
 
+const EXPORT_PRODUCT_COLUMNS = [
+  { key: 'sno', label: 'S.No.', defaultSelected: false },
+  { key: 'name', label: 'Product Name', defaultSelected: true },
+  { key: 'sku', label: 'SKU', defaultSelected: true },
+  { key: 'brand', label: 'Brand', defaultSelected: true },
+  { key: 'category', label: 'Category', defaultSelected: true },
+  { key: 'variantsCount', label: 'Variants Count', defaultSelected: true },
+  { key: 'price', label: 'Price (INR)', defaultSelected: true },
+  { key: 'stock', label: 'Total Stock', defaultSelected: true },
+  { key: 'companyName', label: 'Company Name', defaultSelected: true },
+  { key: 'companyCode', label: 'Company Code', defaultSelected: true },
+  { key: 'locations', label: 'Covered Locations', defaultSelected: true },
+  { key: 'unit', label: 'Unit', defaultSelected: true },
+  { key: 'status', label: 'Status', defaultSelected: true },
+  { key: 'description', label: 'Description', defaultSelected: false },
+  { key: 'createdAt', label: 'Date Added', defaultSelected: true }
+];
+
 const Products = () => {
   const { user, hasPermission } = useAuth();
   const isAdmin = !user?.role || String(user.role).toLowerCase() === 'admin' || Boolean(hasPermission?.('MANAGE_PRODUCTS'));
@@ -191,6 +209,14 @@ const Products = () => {
   const [isActionsOpen, setIsActionsOpen] = useState(false);
   const [isFiltersVisible, setIsFiltersVisible] = useState(false);
   const actionsDropdownRef = useRef(null);
+
+  // Export Column Selector Modal state
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportScope, setExportScope] = useState('filtered'); // 'filtered' | 'selected'
+  const [exportFormat, setExportFormat] = useState('xlsx'); // 'xlsx' | 'csv'
+  const [selectedExportColumns, setSelectedExportColumns] = useState(() =>
+    EXPORT_PRODUCT_COLUMNS.filter((c) => c.defaultSelected).map((c) => c.key)
+  );
   const [editingProduct, setEditingProduct] = useState(null);
   const [formData, setFormData] = useState(INITIAL_PRODUCT_FORM);
   const [customLocationInput, setCustomLocationInput] = useState('');
@@ -1525,68 +1551,187 @@ const Products = () => {
     }
   };
 
-  // Export to CSV
-  const handleExportCSV = () => {
-    if (!filteredProducts.length) return;
-    const headers = [
-      'Product Name',
-      'SKU',
-      'Brand',
-      'Category',
-      'Variants Count',
-      'Price (INR)',
-      'Total Stock',
-      'Company Name',
-      'Company Code',
-      'Covered Locations',
-      'Unit',
-      'Status',
-      'Date Added'
-    ];
-    const rows = [headers];
-    filteredProducts.forEach((p) => {
-      const compName = typeof p.companyId === 'object' ? p.companyId?.name : '';
-      const compCode = typeof p.companyId === 'object' ? p.companyId?.code : '';
-      const pCatId = typeof p.categoryId === 'object' ? p.categoryId?._id : p.categoryId;
-      const catObj = categories.find((c) => c._id === pCatId);
-      const catName = typeof p.categoryId === 'object' && p.categoryId?.name ? p.categoryId.name : (catObj?.name || '');
-      const priceInfo = getProductPriceInfo(p);
-      const stockInfo = getProductStockInfo(p);
-      const locStr = Array.isArray(p.locations) ? p.locations.join('; ') : '';
-      rows.push([
-        p.name || '',
-        p.sku || '',
-        p.brand || '',
-        catName || '',
-        Array.isArray(p.variants) ? p.variants.length : 0,
-        priceInfo.formatted,
-        stockInfo.totalStock,
-        compName || '',
-        compCode || '',
-        locStr || '',
-        p.unit || 'PCS',
-        p.isActive ? 'Active' : 'Inactive',
-        p.createdAt ? new Date(p.createdAt).toLocaleDateString('en-IN') : ''
-      ]);
+  // Build expanded product/variant export rows (each variant gets its own row as "Product Name (Variant)")
+  const getExportSourceProducts = useCallback(
+    (scope = exportScope) => {
+      if (scope === 'selected') {
+        return products.filter((p) => selectedProductIds.includes(p._id));
+      }
+      return filteredProducts;
+    },
+    [exportScope, products, selectedProductIds, filteredProducts]
+  );
+
+  const exportPreviewStats = useMemo(() => {
+    const source = getExportSourceProducts(exportScope);
+    const totalRows = source.reduce((sum, p) => {
+      const variants = Array.isArray(p.variants) ? p.variants : [];
+      return sum + (variants.length > 0 ? variants.length : 1);
+    }, 0);
+    return { productCount: source.length, rowCount: totalRows };
+  }, [getExportSourceProducts, exportScope]);
+
+  const openExportModal = (scope = 'filtered', format = 'csv') => {
+    const source = scope === 'selected'
+      ? products.filter((p) => selectedProductIds.includes(p._id))
+      : filteredProducts;
+    if (source.length === 0) return;
+    setExportScope(scope);
+    setExportFormat(format);
+    setExportModalOpen(true);
+  };
+
+  const toggleExportColumn = (key) => {
+    setSelectedExportColumns((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  };
+
+  const handleConfirmExport = () => {
+    const sourceProducts = getExportSourceProducts(exportScope);
+    if (!sourceProducts.length) {
+      setExportModalOpen(false);
+      return;
+    }
+
+    const activeColumns = EXPORT_PRODUCT_COLUMNS.filter((col) =>
+      selectedExportColumns.includes(col.key)
+    );
+    if (!activeColumns.length) return;
+
+    const expandedEntries = [];
+    sourceProducts.forEach((prod) => {
+      const variants = Array.isArray(prod.variants) ? prod.variants : [];
+      if (variants.length > 0) {
+        variants.forEach((variant) => {
+          expandedEntries.push({ prod, variant });
+        });
+      } else {
+        expandedEntries.push({ prod, variant: null });
+      }
     });
 
-    const processRow = (row) =>
-      row
-        .map((val) => {
-          let str = val === null || val === undefined ? '' : String(val);
-          str = str.replace(/"/g, '""');
-          return `"${str}"`;
-        })
-        .join(',');
+    const getCellValue = (colKey, prod, variant, rowIndex) => {
+      const compName = typeof prod.companyId === 'object' ? prod.companyId?.name : '';
+      const compCode = typeof prod.companyId === 'object' ? prod.companyId?.code : '';
+      const pCatId = typeof prod.categoryId === 'object' ? prod.categoryId?._id : prod.categoryId;
+      const catObj = categories.find((c) => c._id === pCatId);
+      const catName =
+        typeof prod.categoryId === 'object' && prod.categoryId?.name
+          ? prod.categoryId.name
+          : (catObj?.name || '');
+      const priceInfo = getProductPriceInfo(prod);
+      const stockInfo = getProductStockInfo(prod);
+      const locStr = Array.isArray(prod.locations)
+        ? prod.locations.join(exportFormat === 'csv' ? '; ' : ', ')
+        : '';
 
-    const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + rows.map(processRow).join('\r\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `products_catalog_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+      switch (colKey) {
+        case 'sno':
+          return rowIndex + 1;
+        case 'name': {
+          const baseName = prod.name || '';
+          const variantName = variant?.name ? String(variant.name).trim() : '';
+          return variantName ? `${baseName} (${variantName})` : baseName;
+        }
+        case 'sku':
+          return variant?.sku || prod.sku || '';
+        case 'brand':
+          return prod.brand || '';
+        case 'category':
+          return catName || '';
+        case 'variantsCount':
+          return Array.isArray(prod.variants) ? prod.variants.length : 0;
+        case 'price': {
+          if (variant && variant.price !== undefined && variant.price !== null && variant.price !== '') {
+            const numPrice = Number(variant.price);
+            return Number.isFinite(numPrice)
+              ? `₹${numPrice.toLocaleString('en-IN')}`
+              : String(variant.price);
+          }
+          return priceInfo.formatted;
+        }
+        case 'stock': {
+          if (variant && variant.stock !== undefined && variant.stock !== null && variant.stock !== '') {
+            return Number(variant.stock) || 0;
+          }
+          return stockInfo.totalStock;
+        }
+        case 'companyName':
+          return compName || '';
+        case 'companyCode':
+          return compCode || '';
+        case 'locations':
+          return locStr || '';
+        case 'unit':
+          return prod.unit || 'PCS';
+        case 'status':
+          return variant
+            ? (variant.isActive !== false && prod.isActive !== false ? 'Active' : 'Inactive')
+            : (prod.isActive ? 'Active' : 'Inactive');
+        case 'description':
+          return prod.description || '';
+        case 'createdAt':
+          return prod.createdAt
+            ? (exportFormat === 'csv'
+              ? new Date(prod.createdAt).toLocaleDateString('en-IN')
+              : formatDateDDMMYYYY(prod.createdAt))
+            : '';
+        default:
+          return '';
+      }
+    };
+
+    const dateTag = new Date().toISOString().slice(0, 10);
+
+    if (exportFormat === 'csv') {
+      const headers = activeColumns.map((c) => c.label);
+      const rows = [headers];
+      expandedEntries.forEach(({ prod, variant }, idx) => {
+        rows.push(activeColumns.map((col) => getCellValue(col.key, prod, variant, idx)));
+      });
+
+      const processRow = (row) =>
+        row
+          .map((val) => {
+            let str = val === null || val === undefined ? '' : String(val);
+            str = str.replace(/"/g, '""');
+            return `"${str}"`;
+          })
+          .join(',');
+
+      const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + rows.map(processRow).join('\r\n');
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `products_catalog_${dateTag}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast(`Exported ${expandedEntries.length} rows (${sourceProducts.length} products) to CSV.`);
+    } else {
+      const exportRows = expandedEntries.map(({ prod, variant }, idx) => {
+        const obj = {};
+        activeColumns.forEach((col) => {
+          obj[col.label] = getCellValue(col.key, prod, variant, idx);
+        });
+        return obj;
+      });
+
+      const worksheet = XLSX.utils.json_to_sheet(exportRows);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Products');
+      const prefix = exportScope === 'selected' ? 'Products_Bulk_Export' : 'Products_Catalog_Export';
+      XLSX.writeFile(workbook, `${prefix}_${dateTag}.xlsx`);
+      showToast(`Exported ${expandedEntries.length} rows (${sourceProducts.length} products) to Excel.`);
+    }
+
+    setExportModalOpen(false);
+  };
+
+  // Export to CSV (opens column selector modal)
+  const handleExportCSV = () => {
+    openExportModal('filtered', 'csv');
   };
 
   // Bulk Selection Helpers
@@ -2169,42 +2314,7 @@ const Products = () => {
   };
 
   const handleBulkExportProducts = () => {
-    const selectedProds = products.filter((p) => selectedProductIds.includes(p._id));
-    if (selectedProds.length === 0) return;
-
-    const exportRows = selectedProds.map((prod, idx) => {
-      const compName = typeof prod.companyId === 'object' ? prod.companyId?.name : '';
-      const compCode = typeof prod.companyId === 'object' ? prod.companyId?.code : '';
-      const locStr = Array.isArray(prod.locations) ? prod.locations.join(', ') : '';
-      const pCatId = typeof prod.categoryId === 'object' ? prod.categoryId?._id : prod.categoryId;
-      const catObj = categories.find((c) => c._id === pCatId);
-      const catName = typeof prod.categoryId === 'object' && prod.categoryId?.name ? prod.categoryId.name : (catObj?.name || '');
-      const priceInfo = getProductPriceInfo(prod);
-      const stockInfo = getProductStockInfo(prod);
-      return {
-        'S.No.': idx + 1,
-        'SKU': prod.sku || '',
-        'Product Name': prod.name || '',
-        'Brand': prod.brand || 'Sony',
-        'Category': catName || '',
-        'Variants Count': Array.isArray(prod.variants) ? prod.variants.length : 0,
-        'Price (INR)': priceInfo.formatted,
-        'Total Stock': stockInfo.totalStock,
-        'Company Name': compName || '',
-        'Company Code': compCode || '',
-        'Covered Locations': locStr || '',
-        'Unit': prod.unit || 'PCS',
-        'Status': prod.isActive ? 'Active' : 'Inactive',
-        'Description': prod.description || '',
-        'Created At': prod.createdAt ? formatDateDDMMYYYY(prod.createdAt) : ''
-      };
-    });
-
-    const worksheet = XLSX.utils.json_to_sheet(exportRows);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'Products');
-    XLSX.writeFile(workbook, `Products_Bulk_Export_${new Date().toISOString().slice(0, 10)}.xlsx`);
-    showToast(`Exported ${selectedProds.length} products to Excel.`);
+    openExportModal('selected', 'xlsx');
   };
 
   return (
@@ -2406,10 +2516,10 @@ const Products = () => {
                     </span>
                     <div>
                       <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                        Export Catalog CSV
+                        Export Catalog
                       </div>
                       <div className="text-[10px] text-slate-400 leading-tight">
-                        Download current inventory list
+                        Select columns (.xlsx / .csv)
                       </div>
                     </div>
                   </button>
@@ -5156,6 +5266,162 @@ const Products = () => {
                   className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl transition-all shadow-lg shadow-purple-600/25 cursor-pointer disabled:opacity-50"
                 >
                   Update {selectedProductIds.length} Products
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Export Column Selector Modal */}
+      {exportModalOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[110] dark:bg-slate-950/60 backdrop-blur-md flex items-center justify-center p-4"
+            onClick={() => setExportModalOpen(false)}
+          >
+            <div
+              className="w-full max-w-lg backdrop-blur-sm rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/40 dark:bg-slate-900/50 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="p-2 rounded-xl bg-white/20 shrink-0">
+                    <FiDownload className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm sm:text-base font-bold truncate">
+                      Export Products
+                    </h3>
+                    <p className="text-[11px] text-blue-100 truncate">
+                      {exportPreviewStats.productCount} product
+                      {exportPreviewStats.productCount === 1 ? '' : 's'} →{' '}
+                      {exportPreviewStats.rowCount} sheet row
+                      {exportPreviewStats.rowCount === 1 ? '' : 's'} (variants expanded)
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExportModalOpen(false)}
+                  className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  aria-label="Close export modal"
+                >
+                  <FiX className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Body */}
+              <div className="p-5 overflow-y-auto space-y-4">
+                {/* Format Selector */}
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                    File Format
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setExportFormat('xlsx')}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        exportFormat === 'xlsx'
+                          ? 'bg-emerald-500/10 border-emerald-500 text-emerald-700 dark:text-emerald-400'
+                          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      Excel (.xlsx)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setExportFormat('csv')}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        exportFormat === 'csv'
+                          ? 'bg-blue-500/10 border-blue-500 text-blue-700 dark:text-blue-400'
+                          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      CSV (.csv)
+                    </button>
+                  </div>
+                </div>
+
+                {/* Column Picker */}
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Select Columns ({selectedExportColumns.length}/{EXPORT_PRODUCT_COLUMNS.length})
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedExportColumns(EXPORT_PRODUCT_COLUMNS.map((c) => c.key))
+                        }
+                        className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                      >
+                        Select All
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedExportColumns([])}
+                        className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {EXPORT_PRODUCT_COLUMNS.map((col) => {
+                      const checked = selectedExportColumns.includes(col.key);
+                      return (
+                        <label
+                          key={col.key}
+                          className={`flex items-center gap-2.5 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors select-none ${
+                            checked
+                              ? 'bg-blue-500/10 border-blue-500/40 text-blue-700 dark:text-blue-300'
+                              : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleExportColumn(col.key)}
+                            className="w-3.5 h-3.5 rounded text-blue-600 focus:ring-blue-500"
+                          />
+                          <span className="truncate">{col.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70 rounded-xl px-3 py-2">
+                  Products with multiple variants are exported on separate rows as{' '}
+                  <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+                    Product Name (Variant Name)
+                  </span>
+                  .
+                </p>
+              </div>
+
+              {/* Footer */}
+              <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setExportModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmExport}
+                  disabled={selectedExportColumns.length === 0 || exportPreviewStats.rowCount === 0}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <FiDownload className="w-3.5 h-3.5" />
+                  Export {exportFormat === 'xlsx' ? 'Excel' : 'CSV'}
                 </button>
               </div>
             </div>
