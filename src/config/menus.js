@@ -1,7 +1,7 @@
 import { 
   FiHome, FiGrid, FiBriefcase, FiServer, 
   FiBell, FiBox, FiShoppingCart, FiPieChart, FiUsers, FiSettings,
-  FiUserCheck, FiList, FiMail, FiGitBranch, FiUserPlus, FiTag, FiFileText, FiShield, FiTool, FiMessageSquare, FiKey, FiSliders
+  FiUserCheck, FiList, FiMail, FiGitBranch, FiUserPlus, FiTag, FiFileText, FiShield, FiTool, FiMessageSquare, FiKey, FiSliders, FiInbox
 } from 'react-icons/fi';
 import { filterAccessibleMenus } from '../utils/rbac';
 
@@ -53,7 +53,23 @@ const PAGES = {
     name: 'Products',
     icon: FiBox,
     baseRoles: ['sales_executive'],
-    permissions: ['VIEW_PRODUCTS', 'MANAGE_PRODUCTS'],
+    permissions: ['VIEW_PRODUCTS', 'MANAGE_PRODUCTS', 'MANAGE_PRODUCT_REQUESTS'],
+    subMenus: [
+      {
+        path: '/products',
+        name: 'All Products',
+        icon: FiList,
+        baseRoles: ['sales_executive'],
+        permissions: ['VIEW_PRODUCTS', 'MANAGE_PRODUCTS'],
+      },
+      {
+        path: '/products/requests',
+        name: 'Product Requests',
+        icon: FiInbox,
+        baseRoles: ['sales_executive'],
+        permissions: ['MANAGE_PRODUCT_REQUESTS', 'VIEW_PRODUCTS', 'MANAGE_PRODUCTS'],
+      },
+    ]
   },
   BRANDS: {
     path: '/brands',

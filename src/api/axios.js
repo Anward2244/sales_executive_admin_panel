@@ -325,6 +325,17 @@ export const getCompaniesApi = async (params = {}) => {
   return fetchAllPages('/v1/companies', '/companies', params);
 };
 
+export const getCompanyCodesApi = async () => {
+  try {
+    return await api.get('/v1/companies/codes');
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/companies/codes');
+    }
+    throw err;
+  }
+};
+
 export const createCompanyApi = async (companyData) => {
   try {
     return await api.post('/companies', companyData);
@@ -1006,6 +1017,74 @@ export const deleteProductVariantApi = async (productId, variantId) => {
   }
 };
 
+// Product Availability Requests APIs
+export const getProductRequestsApi = async (params = {}) => {
+  try {
+    return await api.get('/v1/product-requests', { params });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/product-requests', { params });
+    }
+    throw err;
+  }
+};
+
+export const getMyProductRequestsApi = async (params = {}) => {
+  try {
+    return await api.get('/v1/product-requests/my', { params });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/product-requests/my', { params });
+    }
+    throw err;
+  }
+};
+
+export const getProductRequestByIdApi = async (id) => {
+  try {
+    return await api.get(`/v1/product-requests/${id}`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get(`/product-requests/${id}`);
+    }
+    throw err;
+  }
+};
+
+export const createProductRequestApi = async (payload) => {
+  try {
+    return await api.post('/v1/product-requests', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/product-requests', payload);
+    }
+    throw err;
+  }
+};
+
+export const sendProductRequestMessageApi = async (id, message) => {
+  const payload = typeof message === 'string' ? { message } : message;
+  try {
+    return await api.post(`/v1/product-requests/${id}/messages`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/product-requests/${id}/messages`, payload);
+    }
+    throw err;
+  }
+};
+
+export const updateProductRequestStatusApi = async (id, payload) => {
+  try {
+    return await api.patch(`/v1/product-requests/${id}/status`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch(`/product-requests/${id}/status`, payload);
+    }
+    throw err;
+  }
+};
+
 // Purchase Orders APIs
 export const getPurchaseOrdersApi = async (params = {}) => {
   return fetchAllPages('/v1/purchase-orders', '/purchase-orders', params);
@@ -1115,6 +1194,40 @@ export const getPurchaseOrderInvoiceFileApi = async (id) => {
   }
 };
 
+export const switchPurchaseOrderCompanyApi = async (id, payload) => {
+  try {
+    return await api.patch(`/v1/purchase-orders/${id}/company`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch(`/purchase-orders/${id}/company`, payload);
+    }
+    throw err;
+  }
+};
+
+export const cancelPurchaseOrderApi = async (id, payload = {}) => {
+  const body = typeof payload === 'string' ? { reason: payload } : payload;
+  try {
+    return await api.post(`/v1/purchase-orders/${id}/cancel`, body);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/purchase-orders/${id}/cancel`, body);
+    }
+    throw err;
+  }
+};
+
+export const modifyPurchaseOrderApi = async (id, payload = {}) => {
+  try {
+    return await api.patch(`/v1/purchase-orders/${id}`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch(`/purchase-orders/${id}`, payload);
+    }
+    throw err;
+  }
+};
+
 // In-App Notification APIs
 export const getNotificationsApi = async (params = {}) => {
   return fetchAllPages('/v1/notifications', '/notifications', params);
@@ -1181,6 +1294,67 @@ export const broadcastNotificationApi = async (payload) => {
   } catch (err) {
     if (err.response?.status === 404) {
       return await api.post('/notifications/broadcast', payload);
+    }
+    throw err;
+  }
+};
+
+// Web Push Notification APIs
+export const getWebPushConfigApi = async () => {
+  try {
+    return await api.get('/v1/notifications/web-push/config');
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/notifications/web-push/config');
+    }
+    throw err;
+  }
+};
+
+export const getWebPushSubscriptionsApi = async () => {
+  try {
+    return await api.get('/v1/notifications/web-push/subscriptions');
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/notifications/web-push/subscriptions');
+    }
+    throw err;
+  }
+};
+
+export const subscribeWebPushApi = async (payload) => {
+  try {
+    return await api.post('/v1/notifications/web-push/subscribe', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/notifications/web-push/subscribe', payload);
+    }
+    throw err;
+  }
+};
+
+export const unsubscribeWebPushApi = async (payload = {}) => {
+  try {
+    return await api.post('/v1/notifications/web-push/unsubscribe', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/notifications/web-push/unsubscribe', payload);
+    }
+    throw err;
+  }
+};
+
+export const testWebPushApi = async (payload = {}) => {
+  const body = {
+    title: payload.title || 'Whatnot Admin Web Push Active',
+    message: payload.message || 'Browser alerts are connected for real-time PO updates.',
+    url: payload.url || '/purchase-orders'
+  };
+  try {
+    return await api.post('/v1/notifications/web-push/test', body);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/notifications/web-push/test', body);
     }
     throw err;
   }
@@ -1296,6 +1470,66 @@ export const sendTestEmailPreviewApi = async (data = {}) => {
   }
 };
 
+// PO / Sales Order PDF Template APIs
+export const getEmailTemplateApi = async () => {
+  try {
+    return await api.get('/emails/template');
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/v1/emails/template');
+    }
+    throw err;
+  }
+};
+
+export const updateEmailTemplateApi = async (payload) => {
+  try {
+    return await api.put('/emails/template', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.put('/v1/emails/template', payload);
+    }
+    throw err;
+  }
+};
+
+export const patchEmailTemplateApi = async (payload) => {
+  try {
+    return await api.patch('/emails/template', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch('/v1/emails/template', payload);
+    }
+    throw err;
+  }
+};
+
+export const uploadEmailTemplateLogoApi = async ({ file, companyKey, assetType = 'logo' }) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('companyKey', companyKey);
+  if (assetType) formData.append('assetType', assetType);
+  try {
+    return await api.post('/emails/template/logo', formData);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/v1/emails/template/logo', formData);
+    }
+    throw err;
+  }
+};
+
+export const resetEmailTemplateApi = async () => {
+  try {
+    return await api.post('/emails/template/reset');
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/v1/emails/template/reset');
+    }
+    throw err;
+  }
+};
+
 
 
 // Brand Routing Matrix APIs
@@ -1368,6 +1602,17 @@ export const deleteBrandRoutingApi = async (id) => {
   } catch (err) {
     if (err.response?.status === 404) {
       return await api.delete(`/brand-routings/${enc}`);
+    }
+    throw err;
+  }
+};
+
+export const seedDefaultBrandRoutingsApi = async () => {
+  try {
+    return await api.post('/v1/brand-routings/seed-defaults');
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/brand-routings/seed-defaults');
     }
     throw err;
   }

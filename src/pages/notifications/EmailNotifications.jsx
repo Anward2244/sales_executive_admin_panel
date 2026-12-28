@@ -49,6 +49,7 @@ import { useDisplayPreferences } from '@/utils/displayPreferences';
 import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '@/utils/dateUtils';
 import { validateEmail } from '@/utils/validators';
 import { useToast } from '@/context/ToastContext';
+import PoTemplateEditorModal from '@/components/notifications/PoTemplateEditorModal';
 import { getPollingInterval, isPollingEnabled } from '@/utils/browserNotifications';
 
 const EmailNotifications = () => {
@@ -120,6 +121,7 @@ const EmailNotifications = () => {
   const [testPoId, setTestPoId] = useState('');
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
   const [previewPoOptions, setPreviewPoOptions] = useState([]);
+  const [isTemplateEditorOpen, setIsTemplateEditorOpen] = useState(false);
 
 
   // Helper for human-friendly relative time
@@ -852,6 +854,17 @@ const EmailNotifications = () => {
             >
               <FiEye className="text-xs text-indigo-500" />
               <span>Template Preview</span>
+            </button>
+
+            {/* PDF Template Customization Button */}
+            <button
+              type="button"
+              onClick={() => setIsTemplateEditorOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10 hover:border-blue-500/40 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 transition-all cursor-pointer shadow-xs"
+              title="Customize PO / Sales Order PDF Format & Company Branding"
+            >
+              <FiFileText className="text-xs text-blue-500" />
+              <span>PDF Template</span>
             </button>
 
             {/* Manage PO Recipients Button */}
@@ -2177,6 +2190,11 @@ const EmailNotifications = () => {
         </div>,
         document.body
       )}
+
+      <PoTemplateEditorModal
+        isOpen={isTemplateEditorOpen}
+        onClose={() => setIsTemplateEditorOpen(false)}
+      />
     </div>
   );
 };

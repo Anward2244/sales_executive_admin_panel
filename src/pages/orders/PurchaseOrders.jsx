@@ -53,6 +53,10 @@ import {
   approvePurchaseOrderApi,
   rejectPurchaseOrderApi,
   dispatchPurchaseOrderApi,
+  modifyPurchaseOrderApi,
+  switchPurchaseOrderCompanyApi,
+  cancelPurchaseOrderApi,
+  getCompanyCodesApi,
   getCompaniesApi,
   getFirmsApi,
   getProductsApi
@@ -200,6 +204,9 @@ const PurchaseOrders = () => {
   const canRejectOrders = isAdmin || Boolean(hasPermission?.('REJECT_PURCHASE_ORDERS'));
   const canDispatchOrders = isAdmin || Boolean(hasPermission?.('DISPATCH_PURCHASE_ORDERS'));
   const canManageInvoices = isAdmin || Boolean(hasPermission?.('MANAGE_INVOICES'));
+  const canModifyOrders = isAdmin || Boolean(hasPermission?.('MODIFY_PURCHASE_ORDERS'));
+  const canModifyApprovedOrders = isAdmin || Boolean(hasPermission?.('MODIFY_APPROVED_PURCHASE_ORDERS'));
+  const canChangePoCompany = isAdmin || canModifyApprovedOrders || Boolean(hasPermission?.('CHANGE_PO_COMPANY'));
 
   const location = useLocation();
   const navigate = useNavigate();
@@ -288,6 +295,195 @@ const PurchaseOrders = () => {
   const [downloadingPdfId, setDownloadingPdfId] = useState(null);
   const [downloadingInvoiceId, setDownloadingInvoiceId] = useState(null);
   const [invoiceModalOrder, setInvoiceModalOrder] = useState(null);
+
+  // Switch Company Modal (PATCH /purchase-orders/{id}/company + GET /companies/codes)
+  const [switchCompanyOrder, setSwitchCompanyOrder] = useState(null);
+  const [companyCodes, setCompanyCodes] = useState([]);
+  const [loadingCompanyCodes, setLoadingCompanyCodes] = useState(false);
+  const [switchCompanyForm, setSwitchCompanyForm] = useState({ companyId: '', reason: '' });
+  const [switchCompanySubmitting, setSwitchCompanySubmitting] = useState(false);
+
+  // Cancel PO Modal (POST /purchase-orders/{id}/cancel)
+  const [cancelOrder, setCancelOrder] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+
+  // Modify PO Modal (PATCH /purchase-orders/{id})
+  const [modifyOrder, setModifyOrder] = useState(null);
+  const [modifyForm, setModifyForm] = useState({ companyId: '', items: [], notes: '', reason: '' });
+  const [modifySubmitting, setModifySubmitting] = useState(false);
+
+  const handleOpenModifyModal = async (order) => {
+    setModifyOrder(order);
+    const currentCompId =
+      order?.companyId?._id || order?.companyId?.id || order?.company?._id || order?.company?.id || (typeof order?.companyId === 'string' ? order.companyId : '');
+    const initialItems = Array.isArray(order?.items)
+      ? order.items.map((it) => ({
+          productId: typeof it.productId === 'object' ? (it.productId?._id || it.productId?.id || '') : (it.productId || ''),
+          variantId: typeof it.variantId === 'object' ? (it.variantId?._id || it.variantId?.id || '') : (it.variantId || ''),
+          variantName: it.variantName || it.variantNameSnapshot || '',
+          productNameSnapshot: it.productNameSnapshot || it.productId?.name || 'Product',
+          skuSnapshot: it.skuSnapshot || it.sku || '',
+          quantity: Number(it.quantity) || 1,
+          unitPrice: Number(it.unitPrice) || 0
+        }))
+      : [];
+    setModifyForm({
+      companyId: currentCompId || '',
+      items: initialItems,
+      notes: order?.notes || '',
+      reason: ''
+    });
+
+    if (companyCodes.length === 0) {
+      setLoadingCompanyCodes(true);
+      try {
+        const res = await getCompanyCodesApi();
+        const list = Array.isArray(res?.data?.data) ? res.data.data : (Array.isArray(res?.data) ? res.data : []);
+        setCompanyCodes(list);
+      } catch (err) {
+        console.error('Failed to load company codes:', err);
+      } finally {
+        setLoadingCompanyCodes(false);
+      }
+    }
+  };
+
+  const handleUpdateModifyItem = (index, field, value) => {
+    setModifyForm((prev) => {
+      const next = [...prev.items];
+      next[index] = { ...next[index], [field]: value };
+      return { ...prev, items: next };
+    });
+  };
+
+  const handleRemoveModifyItem = (index) => {
+    setModifyForm((prev) => ({
+      ...prev,
+      items: prev.items.filter((_, idx) => idx !== index)
+    }));
+  };
+
+  const handleConfirmModifyOrder = async (e) => {
+    e.preventDefault();
+    const orderId = modifyOrder?._id || modifyOrder?.id;
+    if (!orderId) return;
+    if (modifyForm.items.length === 0) {
+      toast.error('At least one line item is required.');
+      return;
+    }
+
+    setModifySubmitting(true);
+    try {
+      const payload = {
+        ...(modifyForm.companyId ? { companyId: modifyForm.companyId } : {}),
+        items: modifyForm.items.map((it) => ({
+          productId: it.productId,
+          ...(it.variantId ? { variantId: it.variantId } : {}),
+          ...(it.variantName ? { variantName: it.variantName } : {}),
+          quantity: Number(it.quantity) || 1,
+          unitPrice: Number(it.unitPrice) || 0
+        })),
+        notes: modifyForm.notes.trim(),
+        ...(modifyForm.reason.trim() ? { reason: modifyForm.reason.trim() } : {})
+      };
+      const res = await modifyPurchaseOrderApi(orderId, payload);
+      toast.success(res?.data?.message || 'Purchase order modified successfully.');
+      const updated = res?.data?.data;
+      if (updated) {
+        setSelectedOrder(updated);
+      } else {
+        const detailRes = await getPurchaseOrderByIdApi(orderId).catch(() => null);
+        if (detailRes?.data?.data) setSelectedOrder(detailRes.data.data);
+      }
+      setModifyOrder(null);
+      fetchOrders?.(true);
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Failed to modify purchase order.');
+    } finally {
+      setModifySubmitting(false);
+    }
+  };
+
+  const handleOpenSwitchCompanyModal = async (order) => {
+    setSwitchCompanyOrder(order);
+    const currentCompId =
+      order?.companyId?._id || order?.companyId?.id || order?.company?._id || order?.company?.id || (typeof order?.companyId === 'string' ? order.companyId : '');
+    setSwitchCompanyForm({ companyId: currentCompId || '', reason: '' });
+    if (companyCodes.length === 0) {
+      setLoadingCompanyCodes(true);
+      try {
+        const res = await getCompanyCodesApi();
+        const list = Array.isArray(res?.data?.data) ? res.data.data : (Array.isArray(res?.data) ? res.data : []);
+        setCompanyCodes(list);
+      } catch (err) {
+        console.error('Failed to load company codes:', err);
+        toast.error(err.response?.data?.message || 'Failed to load company codes.');
+      } finally {
+        setLoadingCompanyCodes(false);
+      }
+    }
+  };
+
+  const handleConfirmSwitchCompany = async (e) => {
+    e.preventDefault();
+    const orderId = switchCompanyOrder?._id || switchCompanyOrder?.id;
+    if (!orderId || !switchCompanyForm.companyId) {
+      toast.error('Please select a target billing company.');
+      return;
+    }
+    setSwitchCompanySubmitting(true);
+    try {
+      const res = await switchPurchaseOrderCompanyApi(orderId, {
+        companyId: switchCompanyForm.companyId,
+        ...(switchCompanyForm.reason.trim() ? { reason: switchCompanyForm.reason.trim() } : {})
+      });
+      toast.success(res?.data?.message || 'Billing company switched successfully.');
+      const updated = res?.data?.data;
+      if (updated) {
+        setSelectedOrder(updated);
+      } else {
+        const detailRes = await getPurchaseOrderByIdApi(orderId).catch(() => null);
+        if (detailRes?.data?.data) setSelectedOrder(detailRes.data.data);
+      }
+      setSwitchCompanyOrder(null);
+      fetchOrders?.(true);
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Failed to switch billing company.');
+    } finally {
+      setSwitchCompanySubmitting(false);
+    }
+  };
+
+  const handleOpenCancelModal = (order) => {
+    setCancelOrder(order);
+    setCancelReason('');
+  };
+
+  const handleConfirmCancelOrder = async (e) => {
+    e.preventDefault();
+    const orderId = cancelOrder?._id || cancelOrder?.id;
+    if (!orderId) return;
+    setCancelSubmitting(true);
+    try {
+      const res = await cancelPurchaseOrderApi(orderId, {
+        reason: cancelReason.trim() || 'Cancelled by admin'
+      });
+      toast.success(res?.data?.message || 'Purchase order cancelled successfully.');
+      const updated = res?.data?.data;
+      if (updated) {
+        setSelectedOrder(updated);
+      } else {
+        setSelectedOrder((prev) => (prev && (prev._id || prev.id) === orderId ? { ...prev, status: 'CANCELLED' } : prev));
+      }
+      setCancelOrder(null);
+      fetchOrders?.(true);
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Failed to cancel purchase order.');
+    } finally {
+      setCancelSubmitting(false);
+    }
+  };
 
   // Create Order Modal (POST /purchase-orders)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -1330,12 +1526,12 @@ const PurchaseOrders = () => {
       'PO Number': o.poNumber || o.orderNumber || o._id,
       'Order Date': formatDateDDMMYYYY(o.createdAt || o.orderDate),
       'Company Name': o.companyId?.name || o.companyName || '-',
-      'Company Code': o.companyId?.code || '-',
+      'Company Code': o.companyId?.code || o.companyId?.companyCode || o.companyCode || '-',
       'Brand': o.brand || '-',
       'State': o.state || '-',
       'Buyer Firm': o.firmId?.firmName || o.firmName || '-',
       'Firm Code': o.firmId?.firmCode || '-',
-      'Firm Contact': o.firmId?.contactPerson || '-',
+      'Firm Contact': o.firmId?.contactPerson || o.firmId?.pocName || '-',
       'Firm City': o.firmId?.city || '-',
       'Sales Executive': o.salesExecutiveId
         ? `${o.salesExecutiveId.firstName || ''} ${o.salesExecutiveId.lastName || ''}`.trim()
@@ -1359,7 +1555,9 @@ const PurchaseOrders = () => {
       'Approved At': o.approvedAt ? formatDateTimeDDMMYYYY(o.approvedAt) : '-',
       'Email Status': o.emailStatus?.status || (o.emailStatus?.isSent ? 'SENT' : 'PENDING'),
       'Email Last Sent': o.emailStatus?.lastSentAt ? formatDateTimeDDMMYYYY(o.emailStatus.lastSentAt) : '-',
-      'Email Recipients': Array.isArray(o.emailStatus?.recipients) ? o.emailStatus.recipients.join(', ') : '-'
+      'Email Recipients': Array.isArray(o.emailStatus?.recipients) ? o.emailStatus.recipients.join(', ') : '-',
+      'Modified': (o.hasBeenModified || o.isModified) ? 'Yes' : 'No',
+      'Modified Count': Number(o.modifiedCount || 0)
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
@@ -1703,13 +1901,15 @@ const PurchaseOrders = () => {
                     const renderOrderRow = (order, idx, serialNo) => {
                       const poNum =
                         order.poNumber || order.orderNumber || order.orderId || `#ORD-${order._id?.slice(-6) || idx + 1}`;
-                      const companyName = order.companyId?.name || 'Company';
-                      const companyCode = order.companyId?.code;
+                      const companyName = order.companyId?.name || order.companyName || 'Company';
+                      const companyCode = order.companyId?.code || order.companyId?.companyCode || order.companyCode;
                       const companyLogo = order.companyId?.logo;
                       const firmName = order.firmId?.firmName || 'Firm Buyer';
                       const firmCode = order.firmId?.firmCode;
                       const firmCity = order.firmId?.city;
-                      const contactPerson = order.firmId?.contactPerson;
+                      const contactPerson = order.firmId?.contactPerson || order.firmId?.pocName;
+                      const isOrderModified = Boolean(order.hasBeenModified || order.isModified);
+                      const orderModifiedCount = Number(order.modifiedCount || 0);
                       const repName = order.salesExecutiveId
                         ? `${order.salesExecutiveId.firstName || ''} ${order.salesExecutiveId.lastName || ''}`.trim() ||
                           order.salesExecutiveId.name ||
@@ -1766,6 +1966,14 @@ const PurchaseOrders = () => {
                                   {poNum}
                                 </span>
                                 <CopyButton text={poNum} size={11} />
+                                {isOrderModified && (
+                                  <span
+                                    className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25 text-[9px] font-sans font-bold uppercase"
+                                    title={`Modified ${orderModifiedCount} time${orderModifiedCount === 1 ? '' : 's'}`}
+                                  >
+                                    Mod{orderModifiedCount > 0 ? ` ×${orderModifiedCount}` : ''}
+                                  </span>
+                                )}
                               </div>
                             </td>
                           )}
@@ -2430,6 +2638,11 @@ const PurchaseOrders = () => {
                           <CopyButton text={selectedOrder.poNumber || selectedOrder.orderNumber || selectedOrder._id} size={10} className="text-blue-100/80 hover:text-white" />
                           {loadingDetails && <FiLoader className="text-white animate-spin text-xs" />}
                           <StatusBadge status={selectedOrder.status} size="xs" isHeader />
+                          {(selectedOrder.hasBeenModified || selectedOrder.isModified) && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-100 border border-amber-300/30 text-[10px] font-bold uppercase">
+                              Modified{selectedOrder.modifiedCount > 0 ? ` (${selectedOrder.modifiedCount})` : ''}
+                            </span>
+                          )}
                         </div>
                         <p className="text-[11px] text-blue-100/80 truncate mt-0.5">
                           Created on {formatDateTimeDDMMYYYY(selectedOrder.createdAt)}
@@ -2992,8 +3205,44 @@ const PurchaseOrders = () => {
                   </div>
 
                   {/* Workflow Buttons right in details */}
-                  {(canApproveOrders || canRejectOrders || canManageInvoices || canDispatchOrders) && (
-                    <div className="flex items-center gap-2">
+                  {(canApproveOrders || canRejectOrders || canManageInvoices || canDispatchOrders || canModifyOrders || canChangePoCompany || canModifyApprovedOrders) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {((selectedOrder.status === 'PENDING' && (canModifyOrders || user?._id === (selectedOrder.createdBy?._id || selectedOrder.createdBy) || user?._id === (selectedOrder.salesExecutiveId?._id || selectedOrder.salesExecutiveId))) ||
+                        (selectedOrder.status === 'APPROVED' && canModifyApprovedOrders)) && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenModifyModal(selectedOrder)}
+                          className="px-3.5 py-2.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-bold text-xs flex items-center gap-1.5 border border-indigo-500/20 cursor-pointer"
+                        >
+                          <FiEdit2 size={13} />
+                          <span>Modify PO</span>
+                        </button>
+                      )}
+
+                      {((selectedOrder.status === 'PENDING' && (canChangePoCompany || user?._id === (selectedOrder.createdBy?._id || selectedOrder.createdBy))) ||
+                        (selectedOrder.status === 'APPROVED' && !hasAttachedInvoice(selectedOrder) && canChangePoCompany)) && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenSwitchCompanyModal(selectedOrder)}
+                          className="px-3.5 py-2.5 rounded-xl bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-bold text-xs flex items-center gap-1.5 border border-blue-500/20 cursor-pointer"
+                        >
+                          <FiEdit2 size={13} />
+                          <span>Switch Company</span>
+                        </button>
+                      )}
+
+                      {((selectedOrder.status === 'PENDING' && (canRejectOrders || canModifyApprovedOrders || user?._id === (selectedOrder.createdBy?._id || selectedOrder.createdBy))) ||
+                        (selectedOrder.status === 'APPROVED' && !hasAttachedInvoice(selectedOrder) && canModifyApprovedOrders)) && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenCancelModal(selectedOrder)}
+                          className="px-3.5 py-2.5 rounded-xl bg-slate-200/70 hover:bg-rose-500/15 text-slate-700 hover:text-rose-600 dark:bg-white/10 dark:text-slate-300 dark:hover:text-rose-400 font-bold text-xs flex items-center gap-1.5 border border-slate-300/60 dark:border-white/10 cursor-pointer"
+                        >
+                          <FiXCircle size={13} />
+                          <span>Cancel PO</span>
+                        </button>
+                      )}
+
                       {selectedOrder.status === 'PENDING' && (
                         <>
                           {canRejectOrders && (
@@ -3863,6 +4112,296 @@ const PurchaseOrders = () => {
         onClose={() => setInvoiceModalOrder(null)}
         onSuccess={handleInvoiceSuccess}
       />
+
+      {/* Modify Purchase Order Modal (PATCH /purchase-orders/{id}) */}
+      {modifyOrder &&
+        createPortal(
+          <div className="fixed inset-0 z-[10005] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+            <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between shrink-0">
+                <div>
+                  <h3 className="text-base font-black text-slate-900 dark:text-white">
+                    Modify Purchase Order
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5 font-mono">
+                    {modifyOrder.poNumber || modifyOrder._id} • Status: {modifyOrder.status}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModifyOrder(null)}
+                  className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 cursor-pointer"
+                >
+                  <FiX />
+                </button>
+              </div>
+
+              <form onSubmit={handleConfirmModifyOrder} className="flex-1 overflow-y-auto p-6 space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Billing Company
+                  </label>
+                  <CustomDropdown
+                    value={modifyForm.companyId}
+                    onChange={(val) => setModifyForm((prev) => ({ ...prev, companyId: val }))}
+                    options={companyCodes.map((c) => ({
+                      value: c._id || c.id,
+                      label: `${c.name} (${c.code || c.companyCode})`
+                    }))}
+                    placeholder="Keep current billing company..."
+                    statusColor="!py-2 !px-3 text-xs font-bold rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10"
+                  />
+                </div>
+
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      Line Items ({modifyForm.items.length})
+                    </label>
+                    <span className="text-xs font-mono font-bold text-blue-600 dark:text-blue-400">
+                      Est. Total: ₹{modifyForm.items.reduce((sum, it) => sum + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0), 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2">
+                    {modifyForm.items.map((it, idx) => (
+                      <div
+                        key={`${it.productId}-${it.variantId || idx}`}
+                        className="p-3 rounded-2xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                      >
+                        <div className="sm:col-span-5 min-w-0">
+                          <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                            {it.productNameSnapshot}
+                          </p>
+                          <p className="text-[10px] text-slate-500 font-mono truncate">
+                            {it.variantName ? `${it.variantName} • ` : ''}{it.skuSnapshot || it.productId}
+                          </p>
+                        </div>
+                        <div className="sm:col-span-3">
+                          <label className="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">Qty</label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={it.quantity}
+                            onChange={(e) => handleUpdateModifyItem(idx, 'quantity', e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs font-mono text-slate-900 dark:text-white"
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <label className="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">Unit Price (₹)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={it.unitPrice}
+                            onChange={(e) => handleUpdateModifyItem(idx, 'unitPrice', e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs font-mono text-slate-900 dark:text-white"
+                          />
+                        </div>
+                        <div className="sm:col-span-1 flex justify-end pt-3 sm:pt-0">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveModifyItem(idx)}
+                            disabled={modifyForm.items.length <= 1}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 disabled:opacity-30 cursor-pointer"
+                            title="Remove item"
+                          >
+                            <FiTrash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Notes
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={modifyForm.notes}
+                    onChange={(e) => setModifyForm((prev) => ({ ...prev, notes: e.target.value }))}
+                    placeholder="Optional PO notes..."
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Modification Reason
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={modifyForm.reason}
+                    onChange={(e) => setModifyForm((prev) => ({ ...prev, reason: e.target.value }))}
+                    placeholder="Explain why this PO is being modified (recorded in history)..."
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-200/70 dark:border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setModifyOrder(null)}
+                    className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={modifySubmitting || modifyForm.items.length === 0}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/20 cursor-pointer disabled:opacity-50"
+                  >
+                    {modifySubmitting && <FiLoader className="animate-spin" />}
+                    <span>{modifySubmitting ? 'Saving...' : 'Save Changes'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Switch Billing Company Modal (PATCH /purchase-orders/{id}/company) */}
+      {switchCompanyOrder &&
+        createPortal(
+          <div className="fixed inset-0 z-[10005] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+            <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                    Switch Billing Company
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    PO: {switchCompanyOrder.poNumber || switchCompanyOrder._id}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSwitchCompanyOrder(null)}
+                  className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 cursor-pointer"
+                >
+                  <FiX />
+                </button>
+              </div>
+              <form onSubmit={handleConfirmSwitchCompany} className="p-5 space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Target Company <span className="text-rose-500">*</span>
+                  </label>
+                  {loadingCompanyCodes ? (
+                    <div className="p-3 text-xs text-slate-500 flex items-center gap-2">
+                      <FiLoader className="animate-spin text-blue-500" /> Loading company codes...
+                    </div>
+                  ) : (
+                    <CustomDropdown
+                      value={switchCompanyForm.companyId}
+                      onChange={(val) => setSwitchCompanyForm((prev) => ({ ...prev, companyId: val }))}
+                      options={companyCodes.map((c) => ({
+                        value: c._id || c.id,
+                        label: `${c.name} (${c.code || c.companyCode})`
+                      }))}
+                      placeholder="Select billing company..."
+                      statusColor="!py-2.5 !px-3.5 text-xs font-bold rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10"
+                    />
+                  )}
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Reason (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={switchCompanyForm.reason}
+                    onChange={(e) => setSwitchCompanyForm((prev) => ({ ...prev, reason: e.target.value }))}
+                    placeholder="e.g., Stock available in Whatnot warehouse; switching for this PO"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setSwitchCompanyOrder(null)}
+                    className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={switchCompanySubmitting || loadingCompanyCodes || !switchCompanyForm.companyId}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer disabled:opacity-50"
+                  >
+                    {switchCompanySubmitting && <FiLoader className="animate-spin" />}
+                    <span>{switchCompanySubmitting ? 'Switching...' : 'Switch Company'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Cancel Purchase Order Modal (POST /purchase-orders/{id}/cancel) */}
+      {cancelOrder &&
+        createPortal(
+          <div className="fixed inset-0 z-[10005] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+            <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                    Cancel Purchase Order
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    PO: {cancelOrder.poNumber || cancelOrder._id}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCancelOrder(null)}
+                  className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 cursor-pointer"
+                >
+                  <FiX />
+                </button>
+              </div>
+              <form onSubmit={handleConfirmCancelOrder} className="p-5 space-y-4">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  Cancelling this order will record the cancellation reason and notify the relevant teams.
+                </p>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Cancellation Reason
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={cancelReason}
+                    onChange={(e) => setCancelReason(e.target.value)}
+                    placeholder="e.g., Dealer requested order cancellation"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-rose-500/30"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setCancelOrder(null)}
+                    className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                  >
+                    Keep PO
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={cancelSubmitting}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer disabled:opacity-50"
+                  >
+                    {cancelSubmitting && <FiLoader className="animate-spin" />}
+                    <span>{cancelSubmitting ? 'Cancelling...' : 'Confirm Cancel'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

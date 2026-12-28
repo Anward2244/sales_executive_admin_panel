@@ -137,6 +137,8 @@ export const isRouteAllowed = (path, userMenus = [], userRole = '') => {
     checkPath = '/companies';
   } else if (path.startsWith('/campaign-stats/')) {
     checkPath = '/campaign-stats';
+  } else if (path.startsWith('/products/requests') || path.startsWith('/product-requests')) {
+    checkPath = '/products/requests';
   } else if (path.startsWith('/products/variants/') || path.startsWith('/products/list')) {
     checkPath = '/products';
   } else if (path.startsWith('/products/categories')) {

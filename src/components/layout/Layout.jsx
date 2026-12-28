@@ -30,7 +30,9 @@ import { isRouteAllowed, getDefaultRouteForRole } from '@/utils/rbac';
 import {
   isBrowserNotificationSupported,
   getNotificationPermission,
-  requestBrowserNotificationPermission,
+  subscribeToWebPush,
+  unsubscribeFromWebPush,
+  sendTestWebPushNotification,
   showBrowserNotification,
   playNotificationSound,
   getNotificationSettings,
@@ -321,16 +323,17 @@ const Layout = () => {
 
   const handleRequestBrowserPermission = async () => {
     try {
-      const res = await requestBrowserNotificationPermission();
-      const current = getNotificationPermission();
-      const finalPerm = (res === 'granted' || current === 'granted') ? 'granted' : (res || current);
+      const result = await subscribeToWebPush();
+      const finalPerm = result.permission || getNotificationPermission();
       setBrowserPermission(finalPerm);
       setShowPermissionBanner(false);
 
       if (finalPerm === 'granted') {
         saveNotificationSettings({ browserAlertsEnabled: true });
         setBrowserAlertsEnabled(true);
-        handleTestBrowserNotification();
+        if (result.success) {
+          await handleTestBrowserNotification();
+        }
       }
     } catch (err) {
       console.error('Error requesting browser notification permission:', err);
@@ -338,20 +341,34 @@ const Layout = () => {
     }
   };
 
-  const handleTurnOffBrowserAlerts = (e) => {
+  const handleTurnOffBrowserAlerts = async (e) => {
     e?.stopPropagation?.();
+    try {
+      await unsubscribeFromWebPush({ all: false });
+    } catch (err) {
+      console.warn('Web push unsubscribe failed:', err);
+    }
     saveNotificationSettings({ browserAlertsEnabled: false });
     setBrowserAlertsEnabled(false);
   };
 
-  const handleTestBrowserNotification = () => {
-    showBrowserNotification({
-      title: 'Whatnot Sales Admin Test Alert',
-      body: 'Browser notifications are working perfectly! You will receive live alerts for system notifications and updates.',
-      path: '/notifications',
-      tag: `test-alert-${Date.now()}`,
-      navigate: navigation
-    });
+  const handleTestBrowserNotification = async () => {
+    try {
+      await sendTestWebPushNotification({
+        title: 'Whatnot Admin Web Push Active',
+        message: 'Browser alerts are connected for real-time PO updates.',
+        url: '/purchase-orders'
+      });
+    } catch (err) {
+      console.warn('Web push test API failed, falling back to local alert:', err);
+      showBrowserNotification({
+        title: 'Whatnot Admin Web Push Active',
+        body: 'Browser alerts are connected for real-time PO updates.',
+        path: '/purchase-orders',
+        tag: `test-alert-${Date.now()}`,
+        navigate: navigation
+      });
+    }
   };
 
   const handleNotificationClick = (path, id) => {
@@ -593,24 +610,7 @@ const Layout = () => {
   }, []);
 
   const requestNotificationPermission = () => {
-    if ('Notification' in window) {
-      Notification.requestPermission().then(permission => {
-        if (permission === 'granted') {
-          console.log('Notification permission granted.');
-          // Show test notification via service worker
-          if (navigator.serviceWorker && navigator.serviceWorker.ready) {
-            navigator.serviceWorker.ready.then(registration => {
-              registration.showNotification('Whatnot Sales Notifications', {
-                body: 'Mobile alerts are now active!',
-                icon: whatnotLogo,
-                vibrate: [100, 50, 100]
-              });
-            });
-          }
-        }
-        setShowPermissionBanner(false);
-      });
-    }
+    handleRequestBrowserPermission();
   };
 
   // Poll in-app notifications (GET /notifications)

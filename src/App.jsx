@@ -19,6 +19,7 @@ const FirmAdminOnboarding = lazy(() => import('@/pages/firms/FirmAdminOnboarding
 const Notifications = lazy(() => import('@/pages/notifications/Notifications'));
 const EmailNotifications = lazy(() => import('@/pages/notifications/EmailNotifications'));
 const Products = lazy(() => import('@/pages/products/Products'));
+const ProductRequests = lazy(() => import('@/pages/products/ProductRequests'));
 const Brands = lazy(() => import('@/pages/brands/Brands'));
 const BrandRoutings = lazy(() => import('@/pages/brandRoutings/BrandRoutings'));
 const PurchaseOrders = lazy(() => import('@/pages/orders/PurchaseOrders'));
@@ -69,6 +70,8 @@ function App() {
                         <Route path="/emails/logs" element={<Navigate to="/notifications/emails" replace />} />
                         <Route path="/emails/recipients" element={<Navigate to="/notifications/emails" replace />} />
                         <Route path="/products" element={<Products />} />
+                        <Route path="/products/requests" element={<ProductRequests />} />
+                        <Route path="/product-requests" element={<Navigate to="/products/requests" replace />} />
                         <Route path="/brands" element={<Brands />} />
                         <Route path="/brand-routings" element={<BrandRoutings />} />
                         <Route path="/brand-routings/matrix" element={<BrandRoutings />} />

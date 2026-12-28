@@ -37,6 +37,7 @@ import {
   bulkUpdateBrandRoutingMatrixApi,
   resolveBrandRoutingApi,
   deleteBrandRoutingApi,
+  seedDefaultBrandRoutingsApi,
   getCompaniesApi
 } from '@/api/axios';
 import { INDIAN_STATES } from '@/utils/indianStates';
@@ -117,7 +118,25 @@ const BrandRoutings = () => {
   const [companies, setCompanies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [seedingDefaults, setSeedingDefaults] = useState(false);
   const [error, setError] = useState(null);
+
+  const handleSeedDefaults = async () => {
+    const ok = confirm
+      ? await confirm('Initialize standard default brand routing rules according to the official Brand-Location matrix?')
+      : window.confirm('Initialize standard default brand routing rules?');
+    if (!ok) return;
+    setSeedingDefaults(true);
+    setError(null);
+    try {
+      await seedDefaultBrandRoutingsApi();
+      await fetchData(true);
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Failed to seed default routing rules.');
+    } finally {
+      setSeedingDefaults(false);
+    }
+  };
 
   // Search & Filter
   const [searchBrand, setSearchBrand] = useState('');
@@ -958,6 +977,19 @@ const BrandRoutings = () => {
 
           {canManageBrandRoutings && (
             <>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={handleSeedDefaults}
+                  disabled={seedingDefaults}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-500/25 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-bold text-amber-700 dark:text-amber-400 transition-all cursor-pointer shadow-md disabled:opacity-50"
+                  title="Seed default brand routing rules (Admin only)"
+                >
+                  <FiActivity className={`text-xs ${seedingDefaults ? 'animate-spin' : ''}`} />
+                  <span>{seedingDefaults ? 'Seeding...' : 'Seed Defaults'}</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={handleOpenBulkModal}

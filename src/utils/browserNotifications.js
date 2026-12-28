@@ -1,11 +1,20 @@
 import appIconImg from '../assets/whatnot_icon.png';
+import {
+  getWebPushConfigApi,
+  getWebPushSubscriptionsApi,
+  subscribeWebPushApi,
+  unsubscribeWebPushApi,
+  testWebPushApi
+} from '@/api/axios';
 
 /**
- * Utility for handling native browser notifications, permissions, preferences, and audio feedback
+ * Utility for handling Web Push notifications (W3C VAPID / FCM Web APIs),
+ * browser permissions, preferences, and audio feedback.
  */
 
 const SETTINGS_KEY = 'whatnot_sales_notification_settings_v1';
 const LEGACY_SETTINGS_KEY = 'Auric_notification_settings_v1';
+const APP_VERSION = 'admin-web-1.0.0';
 
 export const DEFAULT_NOTIFICATION_SETTINGS = {
   browserAlertsEnabled: true, // in-app master switch for desktop notifications
@@ -129,6 +138,15 @@ export const isBrowserNotificationSupported = () => {
   return typeof window !== 'undefined' && 'Notification' in window;
 };
 
+export const isWebPushSupported = () => {
+  return (
+    typeof window !== 'undefined' &&
+    'Notification' in window &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window
+  );
+};
+
 export const isSecureOrigin = () => {
   if (typeof window === 'undefined') return true;
   if (window.isSecureContext !== undefined) return Boolean(window.isSecureContext);
@@ -144,48 +162,299 @@ export const getNotificationPermission = () => {
   return Notification.permission;
 };
 
-export const requestBrowserNotificationPermission = async () => {
+/**
+ * Convert a base64url VAPID public key into a Uint8Array for PushManager.subscribe
+ */
+export const urlBase64ToUint8Array = (base64String) => {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+};
+
+/**
+ * Build friendly browser / OS label for Web Push subscription metadata
+ */
+export const getClientDeviceMetadata = () => {
+  if (typeof navigator === 'undefined') {
+    return {
+      browserName: 'Web Browser',
+      deviceModel: 'Admin Web Desktop',
+      userAgent: '',
+      appVersion: APP_VERSION
+    };
+  }
+
+  const ua = navigator.userAgent || '';
+  let browser = 'Browser';
+  const edg = ua.match(/Edg\/(\d+)/);
+  const chrome = ua.match(/Chrome\/(\d+)/);
+  const firefox = ua.match(/Firefox\/(\d+)/);
+  const safari = ua.match(/Version\/(\d+).*Safari/);
+
+  if (edg) browser = `Edge ${edg[1]}`;
+  else if (chrome) browser = `Chrome ${chrome[1]}`;
+  else if (firefox) browser = `Firefox ${firefox[1]}`;
+  else if (safari) browser = `Safari ${safari[1]}`;
+
+  let os = 'Desktop';
+  if (/Windows/i.test(ua)) os = 'Windows';
+  else if (/Mac OS X/i.test(ua)) os = 'macOS';
+  else if (/Android/i.test(ua)) os = 'Android';
+  else if (/iPhone|iPad|iPod/i.test(ua)) os = 'iOS';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+
+  return {
+    browserName: `${browser} / ${os}`,
+    deviceModel: `Admin ${browser.split(' ')[0]} ${isMobile ? 'Mobile' : 'Desktop'}`,
+    userAgent: ua,
+    appVersion: APP_VERSION
+  };
+};
+
+const emitWebPushUpdated = () => {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('WhatnotSales:web-push-updated'));
+  }
+};
+
+/**
+ * Fetch backend Web Push configuration (GET /notifications/web-push/config)
+ */
+export const fetchWebPushConfig = async () => {
+  const response = await getWebPushConfigApi();
+  return response?.data?.data || response?.data || null;
+};
+
+/**
+ * Fetch active Web Push subscriptions for the current user (GET /notifications/web-push/subscriptions)
+ */
+export const fetchWebPushSubscriptions = async () => {
+  const response = await getWebPushSubscriptionsApi();
+  const data = response?.data?.data || response?.data || {};
+  return {
+    webPushSubscriptions: Array.isArray(data.webPushSubscriptions) ? data.webPushSubscriptions : [],
+    fcmWebTokens: Array.isArray(data.fcmWebTokens) ? data.fcmWebTokens : []
+  };
+};
+
+/**
+ * Get the current browser's active PushSubscription from the Service Worker
+ */
+export const getCurrentPushSubscription = async () => {
+  if (!isWebPushSupported()) return null;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration('/sw.js') ||
+      await navigator.serviceWorker.ready;
+    if (!registration?.pushManager) return null;
+    return await registration.pushManager.getSubscription();
+  } catch (err) {
+    console.warn('Unable to inspect push subscription:', err);
+    return null;
+  }
+};
+
+/**
+ * Ensure the Service Worker is registered and ready
+ */
+const ensureServiceWorkerReady = async () => {
+  if (!('serviceWorker' in navigator)) {
+    throw new Error('Service workers are not supported in this browser.');
+  }
+  await navigator.serviceWorker.register('/sw.js');
+  return navigator.serviceWorker.ready;
+};
+
+/**
+ * Request permission (if needed) and subscribe this browser using the backend Web Push APIs.
+ * Uses:
+ * - GET  /notifications/web-push/config
+ * - POST /notifications/web-push/subscribe
+ */
+export const subscribeToWebPush = async ({ forceRenew = false } = {}) => {
   if (!isBrowserNotificationSupported()) {
-    console.warn('Browser notifications are not supported on this device/browser.');
-    return 'unsupported';
+    return { success: false, permission: 'unsupported', error: 'Browser notifications are not supported.' };
+  }
+
+  let permission = Notification.permission;
+  if (permission !== 'granted') {
+    try {
+      const p = Notification.requestPermission((status) => {
+        if (status) permission = status;
+      });
+      if (p && typeof p.then === 'function') {
+        permission = await p;
+      }
+    } catch {
+      permission = await new Promise((resolve) => {
+        Notification.requestPermission((status) => resolve(status));
+      });
+    }
+    permission = permission || Notification.permission;
+  }
+
+  if (permission !== 'granted') {
+    return {
+      success: false,
+      permission,
+      error: permission === 'denied'
+        ? 'Notifications are blocked in your browser settings.'
+        : 'Notification permission request was dismissed.'
+    };
+  }
+
+  saveNotificationSettings({ browserAlertsEnabled: true });
+
+  if (!isWebPushSupported()) {
+    return {
+      success: false,
+      permission: 'granted',
+      error: 'Web Push (PushManager / Service Worker) is not supported in this browser.'
+    };
   }
 
   try {
-    let permission;
-    // Modern Promise API with callback fallback for older browsers / webviews
-    if (typeof Notification.requestPermission === 'function') {
+    const config = await fetchWebPushConfig();
+    if (!config?.webPushEnabled) {
+      return {
+        success: false,
+        permission: 'granted',
+        config,
+        error: 'Web Push is currently disabled on the server.'
+      };
+    }
+
+    const vapidPublicKey = config.vapidPublicKey;
+    if (!vapidPublicKey) {
+      return {
+        success: false,
+        permission: 'granted',
+        config,
+        error: 'Server did not return a VAPID public key.'
+      };
+    }
+
+    const registration = await ensureServiceWorkerReady();
+    let subscription = await registration.pushManager.getSubscription();
+
+    if (subscription && forceRenew) {
       try {
-        const p = Notification.requestPermission((status) => {
-          if (status) permission = status;
-        });
-        if (p && typeof p.then === 'function') {
-          permission = await p;
-        }
-      } catch {
-        permission = await new Promise((resolve) => {
-          Notification.requestPermission((status) => resolve(status));
-        });
+        await subscription.unsubscribe();
+        subscription = null;
+      } catch (unsubErr) {
+        console.warn('Could not clear previous push subscription before renewing:', unsubErr);
       }
     }
 
-    if (!permission && typeof Notification !== 'undefined') {
-      permission = Notification.permission;
-    }
-
-    if (permission === 'granted') {
-      // Also ensure in-app setting is active
-      saveNotificationSettings({ browserAlertsEnabled: true });
-      showBrowserNotification({
-        title: 'Whatnot Sales Admin Notifications',
-        body: 'Browser notifications are now enabled! You will receive alerts for new orders, chats, and registrations.',
-        path: '/'
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
       });
     }
-    return permission || Notification.permission;
+
+    const subJson = subscription.toJSON();
+    const keys = {
+      p256dh: subJson.keys?.p256dh || '',
+      auth: subJson.keys?.auth || ''
+    };
+    const deviceMeta = getClientDeviceMetadata();
+
+    const payload = {
+      subscription: {
+        endpoint: subJson.endpoint,
+        expirationTime: subJson.expirationTime ?? 0,
+        keys
+      },
+      endpoint: subJson.endpoint,
+      keys,
+      browserName: deviceMeta.browserName,
+      deviceModel: deviceMeta.deviceModel,
+      userAgent: deviceMeta.userAgent,
+      appVersion: deviceMeta.appVersion
+    };
+
+    const response = await subscribeWebPushApi(payload);
+    emitWebPushUpdated();
+
+    return {
+      success: true,
+      permission: 'granted',
+      subscription,
+      config,
+      response: response?.data
+    };
   } catch (err) {
-    console.error('Error requesting notification permission:', err);
-    return typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+    console.error('Failed to subscribe to Web Push:', err);
+    return {
+      success: false,
+      permission: 'granted',
+      error: err.response?.data?.message || err.message || 'Failed to subscribe browser for Web Push.'
+    };
   }
+};
+
+/**
+ * Unsubscribe this browser (or a specific endpoint / all devices) using POST /notifications/web-push/unsubscribe
+ */
+export const unsubscribeFromWebPush = async ({ endpoint, fcmToken, all = false } = {}) => {
+  let localSub = null;
+  if (isWebPushSupported()) {
+    try {
+      localSub = await getCurrentPushSubscription();
+    } catch {
+      localSub = null;
+    }
+  }
+
+  const targetEndpoint = endpoint ?? (all ? undefined : localSub?.endpoint);
+
+  const payload = {
+    ...(targetEndpoint ? { endpoint: targetEndpoint } : {}),
+    ...(fcmToken ? { fcmToken } : {}),
+    all: Boolean(all)
+  };
+
+  const response = await unsubscribeWebPushApi(payload);
+
+  // Unsubscribe local PushManager if removing all or matching the current browser endpoint
+  if (localSub && (all || !targetEndpoint || localSub.endpoint === targetEndpoint)) {
+    try {
+      await localSub.unsubscribe();
+    } catch (unsubErr) {
+      console.warn('Local PushManager unsubscribe warning:', unsubErr);
+    }
+  }
+
+  emitWebPushUpdated();
+  return response?.data;
+};
+
+/**
+ * Dispatch a test Web Push notification via POST /notifications/web-push/test
+ */
+export const sendTestWebPushNotification = async ({
+  title = 'Whatnot Admin Web Push Active',
+  message = 'Browser alerts are connected for real-time PO updates.',
+  url = '/purchase-orders'
+} = {}) => {
+  const response = await testWebPushApi({ title, message, url });
+  return response?.data;
+};
+
+/**
+ * Backward-compatible wrapper that requests permission and subscribes via Web Push APIs.
+ * Returns the resulting Notification permission string.
+ */
+export const requestBrowserNotificationPermission = async () => {
+  const result = await subscribeToWebPush();
+  return result.permission || (typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
 };
 
 /**
@@ -231,7 +500,6 @@ export const playNotificationSound = (customType, customVolume) => {
     const now = ctx.currentTime;
 
     if (tone === 'chime') {
-      // Pleasant two-tone chime (F#5 to A5)
       const osc1 = ctx.createOscillator();
       const gain1 = ctx.createGain();
       osc1.connect(gain1);
@@ -254,7 +522,6 @@ export const playNotificationSound = (customType, customVolume) => {
       osc2.start(now + 0.12);
       osc2.stop(now + 0.6);
     } else if (tone === 'bell') {
-      // Warm resonant bell ping (E5 659.25Hz with harmonic)
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.connect(gain);
@@ -266,7 +533,6 @@ export const playNotificationSound = (customType, customVolume) => {
       osc.start(now);
       osc.stop(now + 0.8);
     } else if (tone === 'ping') {
-      // High crisp ping (C6 1046.5Hz)
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.connect(gain);
@@ -278,7 +544,6 @@ export const playNotificationSound = (customType, customVolume) => {
       osc.start(now);
       osc.stop(now + 0.28);
     } else if (tone === 'subtle') {
-      // Soft gentle tap/tone (G4 392Hz)
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.connect(gain);
@@ -294,7 +559,7 @@ export const playNotificationSound = (customType, customVolume) => {
     if (navigator.vibrate) {
       navigator.vibrate([150, 80, 150]);
     }
-  } catch (err) {
+  } catch {
     // Ignore audio context autoplay restrictions
   }
 };
@@ -304,6 +569,7 @@ const recentNotifications = new Map();
 
 /**
  * Show a native Desktop / Mobile Browser Notification with automatic deduplication
+ * (used for foreground/in-tab alerts alongside backend Web Push).
  */
 export const showBrowserNotification = ({
   title,
@@ -323,23 +589,19 @@ export const showBrowserNotification = ({
     return false;
   }
 
-  // Respect Quiet Hours / Do Not Disturb
   if (!tag?.includes('test') && isQuietHoursActive()) {
     return false;
   }
 
-  // Deduplication guard: ignore exact identical notifications within 1.5 seconds
   const deterministicTag = tag || `WhatnotSales-${title.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
   const notifKey = `${deterministicTag}::${body || ''}`;
   const now = Date.now();
 
-  // Allow test alerts or non-identical calls through; debounce rapid duplicate bursts
   if (!tag?.includes('test') && recentNotifications.has(notifKey) && (now - recentNotifications.get(notifKey)) < 1500) {
-    return false; // Suppress rapid duplicate burst
+    return false;
   }
   recentNotifications.set(notifKey, now);
 
-  // Clean old entries from cache
   for (const [key, timestamp] of recentNotifications.entries()) {
     if (now - timestamp > 20000) recentNotifications.delete(key);
   }
@@ -353,11 +615,11 @@ export const showBrowserNotification = ({
     tag: deterministicTag,
     renotify: true,
     silent: false,
-    requireInteraction: false
+    requireInteraction: false,
+    data: { url: path || '/' }
   };
 
   try {
-    // 1. Try native desktop Notification constructor first (immediate on Desktop Chrome, Windows, Mac)
     const notification = new Notification(title, options);
     notification.onclick = () => {
       window.focus();
@@ -369,16 +631,11 @@ export const showBrowserNotification = ({
       notification.close();
     };
     return true;
-  } catch (err) {
-    // 2. Fallback to ServiceWorker showNotification (required for Android Chrome / Mobile PWAs)
+  } catch {
     if (navigator.serviceWorker && navigator.serviceWorker.ready) {
       navigator.serviceWorker.ready
-        .then(reg => {
-          reg.showNotification(title, options);
-        })
-        .catch(e => {
-          console.error('ServiceWorker showNotification failed:', e);
-        });
+        .then((reg) => reg.showNotification(title, options))
+        .catch((e) => console.error('ServiceWorker showNotification failed:', e));
       return true;
     }
     return false;

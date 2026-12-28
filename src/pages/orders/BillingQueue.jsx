@@ -806,7 +806,7 @@ const BillingQueue = () => {
       'S.No': idx + 1,
       'PO Number': o.poNumber || o.orderNumber || o._id,
       'Company Name': o.companyId?.name || o.companyName || '-',
-      'Company Code': o.companyId?.code || o.companyCode || '-',
+      'Company Code': o.companyId?.code || o.companyId?.companyCode || o.companyCode || '-',
       'Brand': o.brand || '-',
       'State': o.state || '-',
       'Purchasing Firm': o.firmId?.firmName || '-',
@@ -824,7 +824,9 @@ const BillingQueue = () => {
       'Dispatched By': getUserDisplayName(o.dispatchedBy, '-'),
       'Dispatched At': o.dispatchedAt ? formatDateTimeDDMMYYYY(o.dispatchedAt) : '-',
       'Email Status': o.emailStatus?.status || (o.emailStatus?.isSent ? 'SENT' : 'PENDING'),
-      'Email Error': o.emailStatus?.lastError || '-'
+      'Email Error': o.emailStatus?.lastError || '-',
+      'Modified': (o.hasBeenModified || o.isModified) ? 'Yes' : 'No',
+      'Modified Count': Number(o.modifiedCount || 0)
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
@@ -1192,6 +1194,8 @@ const BillingQueue = () => {
                       const firmCode = order.firmId?.firmCode;
                       const firmCity = order.firmId?.city;
                       const pocName = order.firmId?.pocName || order.firmId?.contactPerson;
+                      const isOrderModified = Boolean(order.hasBeenModified || order.isModified);
+                      const orderModifiedCount = Number(order.modifiedCount || 0);
                       const repName = getUserDisplayName(order.salesExecutiveId, 'Unassigned');
                       const repEmail = order.salesExecutiveId?.email;
                       const itemCount = Array.isArray(order.items) ? order.items.length : 0;
@@ -1238,6 +1242,14 @@ const BillingQueue = () => {
                                 >
                                   {poNum}
                                 </span>
+                                {isOrderModified && (
+                                  <span
+                                    className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25 text-[9px] font-sans font-bold uppercase"
+                                    title={`Modified ${orderModifiedCount} time${orderModifiedCount === 1 ? '' : 's'}`}
+                                  >
+                                    Mod{orderModifiedCount > 0 ? ` ×${orderModifiedCount}` : ''}
+                                  </span>
+                                )}
                                 <CopyButton text={poNum} size={11} />
                               </div>
                             </td>
@@ -1718,6 +1730,11 @@ const BillingQueue = () => {
                           <CopyButton text={selectedOrder.poNumber || selectedOrder._id} size={10} className="text-blue-100/80 hover:text-white" />
                           {loadingDetails && <FiLoader className="text-white animate-spin text-xs" />}
                           <StatusBadge status={selectedOrder.status} size="xs" isHeader />
+                          {(selectedOrder.hasBeenModified || selectedOrder.isModified) && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-100 border border-amber-300/30 text-[10px] font-bold uppercase">
+                              Modified{selectedOrder.modifiedCount > 0 ? ` (${selectedOrder.modifiedCount})` : ''}
+                            </span>
+                          )}
                         </div>
                         <p className="text-[11px] text-blue-100/80 truncate mt-0.5">
                           Created on {formatDateTimeDDMMYYYY(selectedOrder.createdAt)}

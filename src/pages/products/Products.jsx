@@ -123,10 +123,11 @@ export const getProductStockInfo = (product) => {
   return { totalStock, variantCount };
 };
 
-// Initial form state for Add/Edit product according to new schema
+// Initial form state for Add/Edit product according to updated schema
 const INITIAL_PRODUCT_FORM = {
   name: '',
   sku: '',
+  hsnCode: '',
   brand: 'Whatnot',
   categoryId: '',
   companyId: '',
@@ -135,6 +136,7 @@ const INITIAL_PRODUCT_FORM = {
   companyMappings: [],
   unit: 'PCS',
   description: '',
+  customFields: {},
   isActive: true,
   variants: []
 };
@@ -851,6 +853,7 @@ const Products = () => {
     setFormData({
       name: product.name || '',
       sku: product.sku || '',
+      hsnCode: product.hsnCode || '',
       brand: product.brand || 'Sony',
       categoryId: catId || '',
       companyId: compId || (companies.length > 0 ? companies[0]._id : ''),
@@ -859,11 +862,13 @@ const Products = () => {
       companyMappings: initialMappings,
       unit: product.unit || 'PCS',
       description: product.description || '',
+      customFields: product.customFields && typeof product.customFields === 'object' ? { ...product.customFields } : {},
       isActive: product.isActive !== undefined ? Boolean(product.isActive) : true,
       variants: Array.isArray(product.variants)
         ? product.variants.map((v) => ({
           name: v.name || '',
           sku: v.sku || '',
+          hsnCode: v.hsnCode || '',
           price: v.price !== undefined ? v.price : '',
           stock: v.stock !== undefined ? v.stock : '',
           attributes: v.attributes && typeof v.attributes === 'object' ? { ...v.attributes } : {},
@@ -890,6 +895,7 @@ const Products = () => {
           {
             name: '',
             sku: defaultSku,
+            hsnCode: prev.hsnCode || '',
             price: prev.price || '',
             stock: 0,
             attributes: { color: '', wattage: '', edition: '' },
@@ -1447,6 +1453,9 @@ const Products = () => {
           ...(v._id ? { _id: v._id } : {}),
           name: String(v.name || '').trim(),
           sku: String(v.sku || '').trim().toUpperCase(),
+          ...(String(v.hsnCode || formData.hsnCode || '').trim()
+            ? { hsnCode: String(v.hsnCode || formData.hsnCode).trim() }
+            : {}),
           price: v.price !== undefined && v.price !== '' && !isNaN(Number(v.price)) ? Number(v.price) : 0,
           stock: v.stock !== undefined && v.stock !== '' && !isNaN(Number(v.stock)) ? Number(v.stock) : 0,
           attributes: v.attributes && typeof v.attributes === 'object' ? v.attributes : {},
@@ -1454,23 +1463,35 @@ const Products = () => {
         }))
       : [];
 
+    // Sanitize customFields object (keep only non-empty entries, coerce numeric strings where appropriate)
+    const cleanCustomFields = {};
+    if (formData.customFields && typeof formData.customFields === 'object') {
+      Object.entries(formData.customFields).forEach(([k, val]) => {
+        if (val === undefined || val === null || String(val).trim() === '') return;
+        const num = Number(val);
+        cleanCustomFields[k] = (k === 'gst_rate' || k === 'warranty_months') && !isNaN(num) ? num : val;
+      });
+    }
+
     setSubmitting(true);
     try {
       const payload = {
         name: formData.name.trim(),
         sku: formData.sku.trim().toUpperCase(),
-        brand: formData.brand.trim(),
+        ...(String(formData.hsnCode || '').trim() ? { hsnCode: String(formData.hsnCode).trim() } : {}),
         categoryId: formData.categoryId ? formData.categoryId : undefined,
-        companyId: effectiveCompanyId,
+        description: formData.description.trim(),
+        brand: formData.brand.trim(),
         price: formData.price !== undefined && formData.price !== '' && !isNaN(Number(formData.price))
           ? Number(formData.price)
           : 0,
         unit: formData.unit.trim() || 'PCS',
-        description: formData.description.trim(),
+        ...(Object.keys(cleanCustomFields).length > 0 ? { customFields: cleanCustomFields } : {}),
+        ...(cleanVariants.length > 0 ? { variants: cleanVariants } : {}),
+        companyId: effectiveCompanyId,
         locations: effectiveLocations,
         companyMappings: cleanMappings,
-        isActive: Boolean(formData.isActive),
-        ...(cleanVariants.length > 0 ? { variants: cleanVariants } : {})
+        isActive: Boolean(formData.isActive)
       };
 
       const targetProd = editingProduct || drawerProduct;
@@ -1793,9 +1814,13 @@ const Products = () => {
       ? overrides.price
       : prod.price;
 
+    const hsnVal = overrides.hsnCode !== undefined ? overrides.hsnCode : (prod.hsnCode || '');
+    const cfVal = overrides.customFields !== undefined ? overrides.customFields : prod.customFields;
+
     return {
       name: (overrides.name !== undefined ? overrides.name : (prod.name || '')).trim(),
       sku: (overrides.sku !== undefined ? overrides.sku : (prod.sku || '')).trim().toUpperCase(),
+      ...(String(hsnVal || '').trim() ? { hsnCode: String(hsnVal).trim() } : {}),
       categoryId: overrides.categoryId !== undefined
         ? overrides.categoryId
         : (catId ? catId : undefined),
@@ -1805,6 +1830,7 @@ const Products = () => {
         : 0,
       unit: (overrides.unit !== undefined ? overrides.unit : (prod.unit || 'PCS')).trim() || 'PCS',
       description: (overrides.description !== undefined ? overrides.description : (prod.description || '')).trim(),
+      ...(cfVal && typeof cfVal === 'object' && Object.keys(cfVal).length > 0 ? { customFields: cfVal } : {}),
       companyId: effectiveCompanyId,
       locations: effectiveLocations,
       companyMappings: cleanMappings,
@@ -3757,6 +3783,64 @@ const Products = () => {
                           />
                         </div>
 
+                        {/* Custom Fields (gst_rate, warranty_months, country_of_origin) */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
+                              GST Rate (%)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              max="100"
+                              value={formData.customFields?.gst_rate ?? ''}
+                              onChange={(e) =>
+                                setFormData({
+                                  ...formData,
+                                  customFields: { ...(formData.customFields || {}), gst_rate: e.target.value }
+                                })
+                              }
+                              placeholder="e.g. 18"
+                              className="w-full px-3 py-1.5 h-8.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-lg text-xs font-mono text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
+                              Warranty (Months)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={formData.customFields?.warranty_months ?? ''}
+                              onChange={(e) =>
+                                setFormData({
+                                  ...formData,
+                                  customFields: { ...(formData.customFields || {}), warranty_months: e.target.value }
+                                })
+                              }
+                              placeholder="e.g. 12"
+                              className="w-full px-3 py-1.5 h-8.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-lg text-xs font-mono text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
+                              Country of Origin
+                            </label>
+                            <input
+                              type="text"
+                              value={formData.customFields?.country_of_origin ?? ''}
+                              onChange={(e) =>
+                                setFormData({
+                                  ...formData,
+                                  customFields: { ...(formData.customFields || {}), country_of_origin: e.target.value }
+                                })
+                              }
+                              placeholder="e.g. India"
+                              className="w-full px-3 py-1.5 h-8.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                            />
+                          </div>
+                        </div>
+
                         {/* SKU, Unit, Brand, Category Grid */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           <div>
@@ -3784,6 +3868,34 @@ const Products = () => {
                               placeholder="e.g. PCS, BOX, SET"
                               className="w-full px-3 py-1.5 h-8.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-lg text-xs font-mono uppercase text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
                               required
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
+                              HSN Code
+                            </label>
+                            <input
+                              type="text"
+                              value={formData.hsnCode || ''}
+                              onChange={(e) => setFormData({ ...formData, hsnCode: e.target.value })}
+                              placeholder="e.g. 85044090"
+                              className="w-full px-3 py-1.5 h-8.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-lg text-xs font-mono text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
+                              Base Price (₹)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={formData.price}
+                              onChange={(e) => setFormData({ ...formData, price: e.target.value })}
+                              placeholder="e.g. 1299"
+                              className="w-full px-3 py-1.5 h-8.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-lg text-xs font-mono text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
                             />
                           </div>
 
@@ -3939,6 +4051,19 @@ const Products = () => {
                                       onChange={(e) => handleUpdateVariantField(vIdx, 'sku', formatEntityCode(e.target.value))}
                                       placeholder="e.g. SONY-H9-BLK"
                                       className="w-full px-2.5 py-1 h-8 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-md text-xs font-mono uppercase text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-blue-500 font-semibold"
+                                    />
+                                  </div>
+
+                                  <div>
+                                    <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">
+                                      Variant HSN Code
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={v.hsnCode || ''}
+                                      onChange={(e) => handleUpdateVariantField(vIdx, 'hsnCode', e.target.value)}
+                                      placeholder="e.g. 85044090"
+                                      className="w-full px-2.5 py-1 h-8 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-md text-xs font-mono text-slate-900 dark:text-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
                                     />
                                   </div>
 
