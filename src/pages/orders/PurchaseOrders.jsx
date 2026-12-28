@@ -62,6 +62,7 @@ import {
   getProductsApi
 } from '@/api/axios';
 import InvoiceModal from '@/components/orders/InvoiceModal';
+import PoBillingToolsModal from '@/components/orders/PoBillingToolsModal';
 import { getOrderInvoiceMeta, hasAttachedInvoice, openPoFilePreview } from '@/utils/poFilePreview';
 import { useAuth } from '@/context/AuthContext';
 import { useConfirm } from '@/context/ConfirmationContext';
@@ -295,6 +296,7 @@ const PurchaseOrders = () => {
   const [downloadingPdfId, setDownloadingPdfId] = useState(null);
   const [downloadingInvoiceId, setDownloadingInvoiceId] = useState(null);
   const [invoiceModalOrder, setInvoiceModalOrder] = useState(null);
+  const [billingToolsOrder, setBillingToolsOrder] = useState(null);
 
   // Switch Company Modal (PATCH /purchase-orders/{id}/company + GET /companies/codes)
   const [switchCompanyOrder, setSwitchCompanyOrder] = useState(null);
@@ -3163,20 +3165,14 @@ const PurchaseOrders = () => {
                 </div>
 
                 {/* 3. Sticky Action Footer */}
-                <div className="shrink-0 p-4 sm:p-5 border-t border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-slate-950/80 backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleCloseDetailsDrawer}
-                      className="px-4 py-2.5 rounded-xl bg-slate-200/80 hover:bg-slate-300 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer transition-colors"
-                    >
-                      Close Drawer
-                    </button>
+                <div className="shrink-0 p-4 border-t border-slate-200/80 dark:border-white/10 bg-slate-50/95 dark:bg-slate-950/90 backdrop-blur-md space-y-2.5">
+                  {/* Row 1: Document & Management Tools */}
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => handleDownloadPoPdf(selectedOrder)}
                       disabled={downloadingPdfId === (selectedOrder._id || selectedOrder.id)}
-                      className="px-4 py-2.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-bold text-xs flex items-center gap-1.5 border border-indigo-500/20 cursor-pointer transition-colors disabled:opacity-50"
+                      className="px-3 py-2 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-bold text-xs flex items-center gap-1.5 border border-indigo-500/20 cursor-pointer transition-colors whitespace-nowrap disabled:opacity-50"
                       title="Preview Tally-style Purchase Order PDF in New Tab"
                     >
                       {downloadingPdfId === (selectedOrder._id || selectedOrder.id) ? (
@@ -3186,12 +3182,13 @@ const PurchaseOrders = () => {
                       )}
                       <span>{downloadingPdfId === (selectedOrder._id || selectedOrder.id) ? 'Opening PDF...' : 'Preview PDF'}</span>
                     </button>
+
                     {hasAttachedInvoice(selectedOrder) && (
                       <button
                         type="button"
                         onClick={() => handleDownloadInvoiceFile(selectedOrder)}
                         disabled={downloadingInvoiceId === (selectedOrder._id || selectedOrder.id)}
-                        className="px-4 py-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold text-xs flex items-center gap-1.5 border border-emerald-500/20 cursor-pointer transition-colors disabled:opacity-50"
+                        className="px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold text-xs flex items-center gap-1.5 border border-emerald-500/20 cursor-pointer transition-colors whitespace-nowrap disabled:opacity-50"
                         title="Preview or Download Attached PO Invoice File"
                       >
                         {downloadingInvoiceId === (selectedOrder._id || selectedOrder.id) ? (
@@ -3202,101 +3199,120 @@ const PurchaseOrders = () => {
                         <span>{downloadingInvoiceId === (selectedOrder._id || selectedOrder.id) ? 'Opening Invoice...' : 'View Invoice'}</span>
                       </button>
                     )}
+
+                    {((selectedOrder.status === 'PENDING' && (canModifyOrders || user?._id === (selectedOrder.createdBy?._id || selectedOrder.createdBy) || user?._id === (selectedOrder.salesExecutiveId?._id || selectedOrder.salesExecutiveId))) ||
+                      (selectedOrder.status === 'APPROVED' && canModifyApprovedOrders)) && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenModifyModal(selectedOrder)}
+                        className="px-3 py-2 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-bold text-xs flex items-center gap-1.5 border border-indigo-500/20 cursor-pointer transition-colors whitespace-nowrap"
+                      >
+                        <FiEdit2 size={13} />
+                        <span>Modify PO</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setBillingToolsOrder(selectedOrder)}
+                      className="px-3 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-700 dark:text-cyan-400 font-bold text-xs flex items-center gap-1.5 border border-cyan-500/20 cursor-pointer transition-colors whitespace-nowrap"
+                    >
+                      <FiFileText size={13} />
+                      <span>Billing Notes{isAdmin ? ' & Assign' : ''}</span>
+                    </button>
+
+                    {((selectedOrder.status === 'PENDING' && (canChangePoCompany || user?._id === (selectedOrder.createdBy?._id || selectedOrder.createdBy))) ||
+                      (selectedOrder.status === 'APPROVED' && !hasAttachedInvoice(selectedOrder) && canChangePoCompany)) && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenSwitchCompanyModal(selectedOrder)}
+                        className="px-3 py-2 rounded-xl bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-bold text-xs flex items-center gap-1.5 border border-blue-500/20 cursor-pointer transition-colors whitespace-nowrap"
+                      >
+                        <FiEdit2 size={13} />
+                        <span>Switch Company</span>
+                      </button>
+                    )}
                   </div>
 
-                  {/* Workflow Buttons right in details */}
-                  {(canApproveOrders || canRejectOrders || canManageInvoices || canDispatchOrders || canModifyOrders || canChangePoCompany || canModifyApprovedOrders) && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      {((selectedOrder.status === 'PENDING' && (canModifyOrders || user?._id === (selectedOrder.createdBy?._id || selectedOrder.createdBy) || user?._id === (selectedOrder.salesExecutiveId?._id || selectedOrder.salesExecutiveId))) ||
-                        (selectedOrder.status === 'APPROVED' && canModifyApprovedOrders)) && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenModifyModal(selectedOrder)}
-                          className="px-3.5 py-2.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 font-bold text-xs flex items-center gap-1.5 border border-indigo-500/20 cursor-pointer"
-                        >
-                          <FiEdit2 size={13} />
-                          <span>Modify PO</span>
-                        </button>
-                      )}
+                  {/* Row 2: Close & Primary Lifecycle Actions */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-200/70 dark:border-white/10">
+                    <button
+                      type="button"
+                      onClick={handleCloseDetailsDrawer}
+                      className="px-3.5 py-2 rounded-xl bg-slate-200/80 hover:bg-slate-300 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer transition-colors whitespace-nowrap"
+                    >
+                      Close Drawer
+                    </button>
 
-                      {((selectedOrder.status === 'PENDING' && (canChangePoCompany || user?._id === (selectedOrder.createdBy?._id || selectedOrder.createdBy))) ||
-                        (selectedOrder.status === 'APPROVED' && !hasAttachedInvoice(selectedOrder) && canChangePoCompany)) && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenSwitchCompanyModal(selectedOrder)}
-                          className="px-3.5 py-2.5 rounded-xl bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-bold text-xs flex items-center gap-1.5 border border-blue-500/20 cursor-pointer"
-                        >
-                          <FiEdit2 size={13} />
-                          <span>Switch Company</span>
-                        </button>
-                      )}
+                    {(canApproveOrders || canRejectOrders || canManageInvoices || canDispatchOrders || canModifyApprovedOrders) && (
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {((selectedOrder.status === 'PENDING' && (canRejectOrders || canModifyApprovedOrders || user?._id === (selectedOrder.createdBy?._id || selectedOrder.createdBy))) ||
+                          (selectedOrder.status === 'APPROVED' && !hasAttachedInvoice(selectedOrder) && canModifyApprovedOrders)) && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenCancelModal(selectedOrder)}
+                            className="px-3.5 py-2 rounded-xl bg-slate-200/70 hover:bg-rose-500/15 text-slate-700 hover:text-rose-600 dark:bg-white/10 dark:text-slate-300 dark:hover:text-rose-400 font-bold text-xs flex items-center gap-1.5 border border-slate-300/60 dark:border-white/10 cursor-pointer transition-colors whitespace-nowrap"
+                          >
+                            <FiXCircle size={13} />
+                            <span>Cancel PO</span>
+                          </button>
+                        )}
 
-                      {((selectedOrder.status === 'PENDING' && (canRejectOrders || canModifyApprovedOrders || user?._id === (selectedOrder.createdBy?._id || selectedOrder.createdBy))) ||
-                        (selectedOrder.status === 'APPROVED' && !hasAttachedInvoice(selectedOrder) && canModifyApprovedOrders)) && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenCancelModal(selectedOrder)}
-                          className="px-3.5 py-2.5 rounded-xl bg-slate-200/70 hover:bg-rose-500/15 text-slate-700 hover:text-rose-600 dark:bg-white/10 dark:text-slate-300 dark:hover:text-rose-400 font-bold text-xs flex items-center gap-1.5 border border-slate-300/60 dark:border-white/10 cursor-pointer"
-                        >
-                          <FiXCircle size={13} />
-                          <span>Cancel PO</span>
-                        </button>
-                      )}
+                        {selectedOrder.status === 'PENDING' && (
+                          <>
+                            {canRejectOrders && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const ord = selectedOrder;
+                                  handleOpenRejectModal(ord);
+                                }}
+                                className="px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 font-bold text-xs flex items-center gap-1.5 border border-rose-500/20 cursor-pointer transition-colors whitespace-nowrap"
+                              >
+                                <FiX size={13} />
+                                <span>Reject PO</span>
+                              </button>
+                            )}
+                            {canApproveOrders && (
+                              <button
+                                type="button"
+                                onClick={() => handleApproveOrder(selectedOrder)}
+                                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/20 cursor-pointer transition-colors whitespace-nowrap"
+                              >
+                                <FiCheck size={13} />
+                                <span>Approve PO</span>
+                              </button>
+                            )}
+                          </>
+                        )}
 
-                      {selectedOrder.status === 'PENDING' && (
-                        <>
-                          {canRejectOrders && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const ord = selectedOrder;
-                                handleOpenRejectModal(ord);
-                              }}
-                              className="px-4 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 font-bold text-xs flex items-center gap-1.5 border border-rose-500/20 cursor-pointer"
-                            >
-                              <FiX />
-                              <span>Reject PO</span>
-                            </button>
-                          )}
-                          {canApproveOrders && (
-                            <button
-                              type="button"
-                              onClick={() => handleApproveOrder(selectedOrder)}
-                              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/20 cursor-pointer"
-                            >
-                              <FiCheck />
-                              <span>Approve PO</span>
-                            </button>
-                          )}
-                        </>
-                      )}
+                        {canManageInvoices && ['APPROVED', 'BILLED', 'DISPATCHED'].includes((selectedOrder.status || '').toUpperCase()) && (
+                          <button
+                            type="button"
+                            onClick={() => setInvoiceModalOrder(selectedOrder)}
+                            className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-violet-600/20 cursor-pointer transition-colors whitespace-nowrap"
+                          >
+                            {hasAttachedInvoice(selectedOrder) ? <FiEdit2 size={13} /> : <FiUploadCloud size={13} />}
+                            <span>{hasAttachedInvoice(selectedOrder) ? 'Update Invoice' : 'Upload Invoice'}</span>
+                          </button>
+                        )}
 
-                      {canManageInvoices && ['APPROVED', 'BILLED', 'DISPATCHED'].includes((selectedOrder.status || '').toUpperCase()) && (
-                        <button
-                          type="button"
-                          onClick={() => setInvoiceModalOrder(selectedOrder)}
-                          className="px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-violet-600/20 cursor-pointer"
-                        >
-                          {hasAttachedInvoice(selectedOrder) ? <FiEdit2 size={13} /> : <FiUploadCloud size={13} />}
-                          <span>{hasAttachedInvoice(selectedOrder) ? 'Update Invoice' : 'Upload Invoice'}</span>
-                        </button>
-                      )}
-
-                      {canDispatchOrders && (selectedOrder.status === 'APPROVED' || selectedOrder.status === 'BILLED') && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const ord = selectedOrder;
-                            handleOpenDispatchModal(ord);
-                          }}
-                          className="px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-cyan-600/20 cursor-pointer"
-                        >
-                          <FiTruck />
-                          <span>Dispatch Order</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
+                        {canDispatchOrders && (selectedOrder.status === 'APPROVED' || selectedOrder.status === 'BILLED') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const ord = selectedOrder;
+                              handleOpenDispatchModal(ord);
+                            }}
+                            className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-cyan-600/20 cursor-pointer transition-colors whitespace-nowrap"
+                          >
+                            <FiTruck size={13} />
+                            <span>Dispatch Order</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -4113,11 +4129,23 @@ const PurchaseOrders = () => {
         onSuccess={handleInvoiceSuccess}
       />
 
+      <PoBillingToolsModal
+        isOpen={Boolean(billingToolsOrder)}
+        order={billingToolsOrder}
+        onClose={() => setBillingToolsOrder(null)}
+        onUpdated={(updated) => {
+          if (updated && (updated._id || updated.id)) {
+            setSelectedOrder((prev) => (prev ? { ...prev, ...updated } : updated));
+          }
+          fetchOrders?.(true);
+        }}
+      />
+
       {/* Modify Purchase Order Modal (PATCH /purchase-orders/{id}) */}
       {modifyOrder &&
         createPortal(
-          <div className="fixed inset-0 z-[10005] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-            <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden">
+          <div className="fixed inset-0 z-[10005] flex items-center justify-center p-4 dark:bg-black/60 backdrop-blur-lg">
+            <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl bg-white/60 dark:bg-slate-900/50 border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden">
               <div className="px-6 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between shrink-0">
                 <div>
                   <h3 className="text-base font-black text-slate-900 dark:text-white">
@@ -4266,8 +4294,8 @@ const PurchaseOrders = () => {
       {/* Switch Billing Company Modal (PATCH /purchase-orders/{id}/company) */}
       {switchCompanyOrder &&
         createPortal(
-          <div className="fixed inset-0 z-[10005] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-            <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden">
+          <div className="fixed inset-0 z-[10005] flex items-center justify-center p-4 dark:bg-black/60 backdrop-blur-lg">
+            <div className="w-full max-w-md rounded-3xl bg-white/60 dark:bg-slate-900/50 border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden">
               <div className="px-5 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-black text-slate-900 dark:text-white">
@@ -4345,8 +4373,8 @@ const PurchaseOrders = () => {
       {/* Cancel Purchase Order Modal (POST /purchase-orders/{id}/cancel) */}
       {cancelOrder &&
         createPortal(
-          <div className="fixed inset-0 z-[10005] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-            <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden">
+          <div className="fixed inset-0 z-[10005] flex items-center justify-center p-4 dark:bg-black/60 backdrop-blur-lg">
+            <div className="w-full max-w-md rounded-3xl bg-white/40 dark:bg-slate-900/50 border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden">
               <div className="px-5 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-black text-slate-900 dark:text-white">

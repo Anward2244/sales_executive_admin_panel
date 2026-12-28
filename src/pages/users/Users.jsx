@@ -6,6 +6,8 @@ import {
   createUserApi,
   updateUserStatusApi,
   updateUserApi,
+  setUserPasswordApi,
+  updateUserBillingAssignmentApi,
   getPermissionsCatalogApi,
   getRolesApi,
   forceLogoutUserApi,
@@ -19,7 +21,7 @@ import {
   FiMail, FiEye, FiEyeOff, FiExternalLink, FiHash, FiBriefcase,
   FiLayers, FiUserCheck, FiUserX, FiShield, FiDownload, FiCheckCircle, FiXCircle,
   FiEdit2, FiEdit3, FiPower, FiMapPin, FiChevronLeft, FiChevronRight, FiImage, FiTag, FiUsers, FiLogOut,
-  FiSmartphone, FiBell, FiBellOff, FiFilter
+  FiSmartphone, FiBell, FiBellOff, FiFilter, FiKey
 } from 'react-icons/fi';
 import { useOutletContext, useNavigate, useSearchParams, useParams } from 'react-router-dom';
 import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '@/utils/dateUtils';
@@ -151,6 +153,120 @@ const UsersList = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionLoadingId, setActionLoadingId] = useState(null);
+
+  // Set / Reset Password Modal (PATCH /users/{id}/password)
+  const [passwordModalUser, setPasswordModalUser] = useState(null);
+  const [passwordForm, setPasswordForm] = useState({ password: '', confirmPassword: '', invalidateSessions: true });
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [passwordSubmitting, setPasswordSubmitting] = useState(false);
+
+  // Billing Assignment Modal (PATCH / PUT /users/{id}/billing-assignment)
+  const [billingAssignUser, setBillingAssignUser] = useState(null);
+  const [billingAssignForm, setBillingAssignForm] = useState({
+    assignedBillingUserId: '',
+    assignedBillingUserIds: [],
+    assignedBillingRole: '',
+    assignedSalesExecutiveIds: [],
+    poVisibilityScope: 'AUTO',
+    syncReverse: true
+  });
+  const [billingAssignSubmitting, setBillingAssignSubmitting] = useState(false);
+  const [billingUserSearch, setBillingUserSearch] = useState('');
+  const [salesExecSearch, setSalesExecSearch] = useState('');
+
+  const handleOpenPasswordModal = (targetUser) => {
+    setPasswordModalUser(targetUser);
+    setPasswordForm({ password: '', confirmPassword: '', invalidateSessions: true });
+    setShowResetPassword(false);
+  };
+
+  const handleSubmitPasswordReset = async (e) => {
+    e.preventDefault();
+    const targetId = passwordModalUser?._id || passwordModalUser?.id;
+    if (!targetId) return;
+    if (!passwordForm.password || passwordForm.password.length < 6) {
+      toast?.error?.('Password must be at least 6 characters.');
+      return;
+    }
+    if (passwordForm.password !== passwordForm.confirmPassword) {
+      toast?.error?.('Passwords do not match.');
+      return;
+    }
+    setPasswordSubmitting(true);
+    try {
+      const res = await setUserPasswordApi(targetId, {
+        password: passwordForm.password,
+        newPassword: passwordForm.password,
+        invalidateSessions: passwordForm.invalidateSessions
+      });
+      toast?.success?.(res?.data?.message || 'User password updated successfully.');
+      setPasswordModalUser(null);
+    } catch (err) {
+      toast?.error?.(err.response?.data?.message || err.message || 'Failed to update password.');
+    } finally {
+      setPasswordSubmitting(false);
+    }
+  };
+
+  const handleOpenBillingAssignmentModal = (targetUser) => {
+    setBillingAssignUser(targetUser);
+    setBillingUserSearch('');
+    setSalesExecSearch('');
+    const toIdList = (arr) =>
+      Array.isArray(arr) ? arr.map((x) => (typeof x === 'object' ? (x?._id || x?.id) : x)).filter(Boolean) : [];
+    const primaryBillingId =
+      typeof targetUser?.assignedBillingUserId === 'object'
+        ? (targetUser.assignedBillingUserId?._id || targetUser.assignedBillingUserId?.id || '')
+        : (targetUser?.assignedBillingUserId || '');
+
+    setBillingAssignForm({
+      assignedBillingUserId: primaryBillingId,
+      assignedBillingUserIds: toIdList(targetUser?.assignedBillingUserIds),
+      assignedBillingRole: targetUser?.assignedBillingRole || '',
+      assignedSalesExecutiveIds: toIdList(targetUser?.assignedSalesExecutiveIds),
+      poVisibilityScope: targetUser?.poVisibilityScope || 'AUTO',
+      syncReverse: true
+    });
+  };
+
+  const toggleIdInBillingForm = (field, id) => {
+    setBillingAssignForm((prev) => {
+      const set = new Set(prev[field] || []);
+      if (set.has(id)) set.delete(id);
+      else set.add(id);
+      return { ...prev, [field]: Array.from(set) };
+    });
+  };
+
+  const handleSubmitBillingAssignment = async (e) => {
+    e.preventDefault();
+    const targetId = billingAssignUser?._id || billingAssignUser?.id;
+    if (!targetId) return;
+
+    setBillingAssignSubmitting(true);
+    try {
+      const payload = {
+        ...(billingAssignForm.assignedBillingUserId ? { assignedBillingUserId: billingAssignForm.assignedBillingUserId } : {}),
+        ...(billingAssignForm.assignedBillingUserIds.length > 0 ? { assignedBillingUserIds: billingAssignForm.assignedBillingUserIds } : {}),
+        ...(billingAssignForm.assignedBillingRole ? { assignedBillingRole: billingAssignForm.assignedBillingRole } : {}),
+        ...(billingAssignForm.assignedSalesExecutiveIds.length > 0 ? { assignedSalesExecutiveIds: billingAssignForm.assignedSalesExecutiveIds } : {}),
+        poVisibilityScope: billingAssignForm.poVisibilityScope || 'AUTO',
+        syncReverse: Boolean(billingAssignForm.syncReverse)
+      };
+      const res = await updateUserBillingAssignmentApi(targetId, payload);
+      const updated = res?.data?.data;
+      if (updated) {
+        setUsers((prev) => prev.map((u) => ((u._id || u.id) === targetId ? { ...u, ...updated } : u)));
+        setDrawerUser((prev) => (prev && (prev._id || prev.id) === targetId ? { ...prev, ...updated } : prev));
+      }
+      toast?.success?.(res?.data?.message || 'Billing assignment updated and synced.');
+      setBillingAssignUser(null);
+    } catch (err) {
+      toast?.error?.(err.response?.data?.message || err.message || 'Failed to update billing assignment.');
+    } finally {
+      setBillingAssignSubmitting(false);
+    }
+  };
   const navigate = useNavigate();
   const { id: urlUserId } = useParams();
 
@@ -546,6 +662,9 @@ const UsersList = () => {
     phone: "",
     role: "SALES_EXECUTIVE",
     employeeCode: "",
+    poVisibilityScope: "AUTO",
+    assignedBillingUserId: "",
+    assignedBillingRole: "",
     isActive: true
   };
   
@@ -568,6 +687,7 @@ const UsersList = () => {
   const [drawerEditForm, setDrawerEditForm] = useState({
     firstName: '',
     lastName: '',
+    email: '',
     phone: '',
     role: 'SALES_EXECUTIVE',
     employeeCode: '',
@@ -575,6 +695,11 @@ const UsersList = () => {
     reportingManager: '',
     territory: '',
     emergencyContact: '',
+    poVisibilityScope: 'AUTO',
+    assignedBillingUserId: '',
+    assignedBillingUserIds: [],
+    assignedBillingRole: '',
+    assignedSalesExecutiveIds: [],
     isActive: true
   });
 
@@ -626,9 +751,17 @@ const UsersList = () => {
     setIsDrawerOpen(true);
     setDrawerSaveError('');
 
+    const normalizeIdList = (arr) =>
+      Array.isArray(arr) ? arr.map((x) => (typeof x === 'object' ? (x?._id || x?.id) : x)).filter(Boolean) : [];
+    const getBillingId = (u) =>
+      typeof u?.assignedBillingUserId === 'object'
+        ? (u.assignedBillingUserId?._id || u.assignedBillingUserId?.id || '')
+        : (u?.assignedBillingUserId || '');
+
     setDrawerEditForm({
       firstName: user.firstName || '',
       lastName: user.lastName || '',
+      email: user.email || '',
       phone: user.phone || '',
       role: user.role || 'SALES_EXECUTIVE',
       employeeCode: user.employeeCode || '',
@@ -636,6 +769,11 @@ const UsersList = () => {
       reportingManager: user.reportingManager || '',
       territory: user.territory || '',
       emergencyContact: user.emergencyContact || '',
+      poVisibilityScope: user.poVisibilityScope || 'AUTO',
+      assignedBillingUserId: getBillingId(user),
+      assignedBillingUserIds: normalizeIdList(user.assignedBillingUserIds),
+      assignedBillingRole: user.assignedBillingRole || '',
+      assignedSalesExecutiveIds: normalizeIdList(user.assignedSalesExecutiveIds),
       isActive: user.isActive !== undefined ? user.isActive : true
     });
 
@@ -650,6 +788,7 @@ const UsersList = () => {
         setDrawerEditForm({
           firstName: fetched.firstName || '',
           lastName: fetched.lastName || '',
+          email: fetched.email || '',
           phone: fetched.phone || '',
           role: fetched.role || 'SALES_EXECUTIVE',
           employeeCode: fetched.employeeCode || '',
@@ -657,6 +796,11 @@ const UsersList = () => {
           reportingManager: fetched.reportingManager || '',
           territory: fetched.territory || '',
           emergencyContact: fetched.emergencyContact || '',
+          poVisibilityScope: fetched.poVisibilityScope || 'AUTO',
+          assignedBillingUserId: getBillingId(fetched),
+          assignedBillingUserIds: normalizeIdList(fetched.assignedBillingUserIds),
+          assignedBillingRole: fetched.assignedBillingRole || '',
+          assignedSalesExecutiveIds: normalizeIdList(fetched.assignedSalesExecutiveIds),
           isActive: fetched.isActive !== undefined ? fetched.isActive : true
         });
       }
@@ -814,6 +958,7 @@ const UsersList = () => {
       const payload = {
         firstName: drawerEditForm.firstName.trim(),
         lastName: drawerEditForm.lastName.trim(),
+        ...(drawerEditForm.email?.trim() ? { email: drawerEditForm.email.trim() } : {}),
         phone: drawerEditForm.phone.trim(),
         role: drawerEditForm.role,
         employeeCode: drawerEditForm.employeeCode.trim(),
@@ -821,6 +966,11 @@ const UsersList = () => {
         reportingManager: drawerEditForm.reportingManager.trim(),
         territory: drawerEditForm.territory.trim(),
         emergencyContact: drawerEditForm.emergencyContact.trim(),
+        poVisibilityScope: drawerEditForm.poVisibilityScope || 'AUTO',
+        ...(drawerEditForm.assignedBillingUserId ? { assignedBillingUserId: drawerEditForm.assignedBillingUserId } : {}),
+        ...(Array.isArray(drawerEditForm.assignedBillingUserIds) ? { assignedBillingUserIds: drawerEditForm.assignedBillingUserIds } : {}),
+        ...(drawerEditForm.assignedBillingRole ? { assignedBillingRole: drawerEditForm.assignedBillingRole } : {}),
+        ...(Array.isArray(drawerEditForm.assignedSalesExecutiveIds) ? { assignedSalesExecutiveIds: drawerEditForm.assignedSalesExecutiveIds } : {}),
         isActive: Boolean(drawerEditForm.isActive)
       };
 
@@ -889,6 +1039,9 @@ const UsersList = () => {
         password: formData.password,
         phone: formData.phone.trim(),
         role: formData.role || 'SALES_EXECUTIVE',
+        poVisibilityScope: formData.poVisibilityScope || 'AUTO',
+        ...(formData.assignedBillingUserId ? { assignedBillingUserId: formData.assignedBillingUserId } : {}),
+        ...(formData.assignedBillingRole ? { assignedBillingRole: formData.assignedBillingRole } : {}),
         isActive: formData.isActive !== false,
         assignedCompanyIds: []
       };
@@ -1458,6 +1611,51 @@ const UsersList = () => {
                 </button>
               )}
               {canManageUsers && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenBillingAssignmentModal(users[0] || null)}
+                    disabled={users.length === 0}
+                    className="flex items-center gap-1 px-2.5 py-1.5 bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-cyan-600/20 cursor-pointer shrink-0 disabled:opacity-50"
+                    title="Manage Billing Assignment"
+                  >
+                    <FiUsers className="text-xs" />
+                    <span className="hidden xs:inline">Billing</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormError('');
+                      setFormData(initialFormstate);
+                      setShowPassword(false);
+                      setIsCreateModalOpen(true);
+                    }}
+                    className="flex items-center gap-1 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-500/20 cursor-pointer shrink-0"
+                  >
+                    <FiPlus className="text-xs" />
+                    <span>Add User</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Middle/Bottom on Mobile / Right side on Desktop: Segmented Tabs & Filter Controls */}
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center lg:justify-end gap-2 w-full lg:w-auto lg:flex-1 min-w-0">
+
+            {/* Desktop-only Billing Assignment & Add User buttons */}
+            {canManageUsers && (
+              <div className="hidden lg:flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleOpenBillingAssignmentModal(users[0] || null)}
+                  disabled={users.length === 0}
+                  className="flex items-center gap-2 px-3.5 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-cyan-600/20 cursor-pointer shrink-0 disabled:opacity-50"
+                  title="Manage Billing Assignment"
+                >
+                  <FiUsers className="text-xs" />
+                  <span>Billing Assignment</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -1466,33 +1664,12 @@ const UsersList = () => {
                     setShowPassword(false);
                     setIsCreateModalOpen(true);
                   }}
-                  className="flex items-center gap-1 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-500/20 cursor-pointer shrink-0"
+                  className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-500/20 cursor-pointer shrink-0"
                 >
                   <FiPlus className="text-xs" />
                   <span>Add User</span>
                 </button>
-              )}
-            </div>
-          </div>
-
-          {/* Middle/Bottom on Mobile / Right side on Desktop: Segmented Tabs & Filter Controls */}
-          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center lg:justify-end gap-2 w-full lg:w-auto lg:flex-1 min-w-0">
-
-            {/* Desktop-only Add User button */}
-            {canManageUsers && (
-              <button
-                type="button"
-                onClick={() => {
-                  setFormError('');
-                  setFormData(initialFormstate);
-                  setShowPassword(false);
-                  setIsCreateModalOpen(true);
-                }}
-                className="hidden lg:flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-500/20 cursor-pointer shrink-0"
-              >
-                <FiPlus className="text-xs" />
-                <span>Add User</span>
-              </button>
+              </div>
             )}
 
             {/* Segmented Status Tabs (with mobile width distribution) */}
@@ -2585,7 +2762,7 @@ const UsersList = () => {
                           <button
                             type="button"
                             onClick={() => handleOpenForceLogoutUser(drawerUser)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 border-amber-400/30"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer bg-amber-500 hover:bg-amber-600 text-white border-amber-300/60 shadow-sm"
                             title="Force Logout User"
                           >
                             <FiLogOut size={12} />
@@ -2594,20 +2771,32 @@ const UsersList = () => {
                         )}
 
                         {canManageUsers && (
-                          <button
-                            type="button"
-                            disabled={actionLoadingId === drawerUser._id}
-                            onClick={handleToggleDrawerUserStatus}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer disabled:opacity-50 ${
-                              drawerUser.isActive !== false
-                                ? 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 border-rose-400/30'
-                                : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-100 border-emerald-400/30'
-                            }`}
-                            title={drawerUser.isActive !== false ? 'Deactivate Account' : 'Activate Account'}
-                          >
-                            <FiPower size={12} />
-                            <span className="hidden sm:inline">{drawerUser.isActive !== false ? 'Deactivate' : 'Activate'}</span>
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPasswordModal(drawerUser)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-300/60 shadow-sm"
+                              title="Set or Reset Password"
+                            >
+                              <FiKey size={12} />
+                              <span className="hidden sm:inline">Password</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={actionLoadingId === drawerUser._id}
+                              onClick={handleToggleDrawerUserStatus}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer shadow-sm disabled:opacity-50 ${
+                                drawerUser.isActive !== false
+                                  ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-300/60'
+                                  : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-300/60'
+                              }`}
+                              title={drawerUser.isActive !== false ? 'Deactivate Account' : 'Activate Account'}
+                            >
+                              <FiPower size={12} />
+                              <span className="hidden sm:inline">{drawerUser.isActive !== false ? 'Deactivate' : 'Activate'}</span>
+                            </button>
+                          </>
                         )}
 
                         <button
@@ -3123,6 +3312,38 @@ const UsersList = () => {
                                 value={drawerEditForm.role}
                                 onChange={(val) => setDrawerEditForm((prev) => ({ ...prev, role: val }))}
                                 options={assignableRoleOptions}
+                                statusColor="!px-3 !py-2 !bg-white dark:!bg-slate-800 border border-slate-200 dark:border-white/10 rounded-xl text-xs text-slate-900 dark:text-white font-medium"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                                Email Address
+                              </label>
+                              <input
+                                type="email"
+                                name="email"
+                                value={drawerEditForm.email || ''}
+                                onChange={handleDrawerInputChange}
+                                placeholder="updated.email@whatnot.in"
+                                className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/40"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                                PO Visibility Scope
+                              </label>
+                              <CustomDropdown
+                                value={drawerEditForm.poVisibilityScope || 'AUTO'}
+                                onChange={(val) => setDrawerEditForm((prev) => ({ ...prev, poVisibilityScope: val }))}
+                                options={[
+                                  { value: 'AUTO', label: 'AUTO (Default)' },
+                                  { value: 'ASSIGNED_ONLY', label: 'ASSIGNED_ONLY' },
+                                  { value: 'ALL', label: 'ALL' }
+                                ]}
                                 statusColor="!px-3 !py-2 !bg-white dark:!bg-slate-800 border border-slate-200 dark:border-white/10 rounded-xl text-xs text-slate-900 dark:text-white font-medium"
                               />
                             </div>
@@ -3702,6 +3923,356 @@ const UsersList = () => {
             }}
           />
         )}
+
+        {/* Set / Reset User Password Modal (PATCH /users/{id}/password) */}
+        {passwordModalUser &&
+          createPortal(
+            <div className="fixed inset-0 z-[10005] dark:bg-black/60 backdrop-blur-lg flex items-center justify-center p-4">
+              <div className="w-full max-w-md rounded-3xl bg-white/60 dark:bg-slate-900/50 border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden">
+                <div className="px-6 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
+                  <div>
+                    <h3 className="text-base font-black text-slate-900 dark:text-white">
+                      Set / Reset Password
+                    </h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {`${passwordModalUser.firstName || ''} ${passwordModalUser.lastName || ''}`.trim() || passwordModalUser.email}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPasswordModalUser(null)}
+                    className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 cursor-pointer"
+                  >
+                    <FiX />
+                  </button>
+                </div>
+
+                <form onSubmit={handleSubmitPasswordReset} className="p-6 space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      New Password <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showResetPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        value={passwordForm.password}
+                        onChange={(e) => setPasswordForm((p) => ({ ...p, password: e.target.value }))}
+                        placeholder="Enter new password"
+                        className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowResetPassword((v) => !v)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        {showResetPassword ? <FiEyeOff size={15} /> : <FiEye size={15} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Confirm Password <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type={showResetPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={passwordForm.confirmPassword}
+                      onChange={(e) => setPasswordForm((p) => ({ ...p, confirmPassword: e.target.value }))}
+                      placeholder="Re-enter new password"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                    />
+                  </div>
+
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={passwordForm.invalidateSessions}
+                      onChange={(e) => setPasswordForm((p) => ({ ...p, invalidateSessions: e.target.checked }))}
+                      className="rounded"
+                    />
+                    Invalidate existing login sessions
+                  </label>
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setPasswordModalUser(null)}
+                      className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={passwordSubmitting}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer disabled:opacity-50"
+                    >
+                      {passwordSubmitting ? <FiLoader className="animate-spin" /> : <FiKey />}
+                      <span>{passwordSubmitting ? 'Updating...' : 'Update Password'}</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>,
+            document.body
+          )}
+
+        {/* Billing Assignment Modal (PATCH /users/{id}/billing-assignment) */}
+        {billingAssignUser &&
+          createPortal(
+            <div className="fixed inset-0 z-[10005] dark:bg-black/60 backdrop-blur-lg flex items-center justify-center p-4">
+              <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl bg-white/60 dark:bg-slate-900/50 border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden">
+                <div className="px-6 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between shrink-0">
+                  <div>
+                    <h3 className="text-base font-black text-slate-900 dark:text-white">
+                      Billing Assignment
+                    </h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {`${billingAssignUser.firstName || ''} ${billingAssignUser.lastName || ''}`.trim() || billingAssignUser.email} • {billingAssignUser.role}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setBillingAssignUser(null)}
+                    className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 cursor-pointer"
+                  >
+                    <FiX />
+                  </button>
+                </div>
+
+                <form onSubmit={handleSubmitBillingAssignment} className="flex-1 overflow-y-auto p-6 space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Target User
+                    </label>
+                    <CustomDropdown
+                      value={billingAssignUser._id || billingAssignUser.id || ''}
+                      onChange={(val) => {
+                        const picked = users.find((u) => (u._id || u.id) === val);
+                        if (picked) handleOpenBillingAssignmentModal(picked);
+                      }}
+                      options={users.map((u) => ({
+                        value: u._id || u.id,
+                        label: `${`${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email} (${u.role})`
+                      }))}
+                      searchable
+                      placeholder="Select target user..."
+                      statusColor="!py-2 !px-3 text-xs font-bold rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Primary Billing User
+                      </label>
+                      <CustomDropdown
+                        value={billingAssignForm.assignedBillingUserId}
+                        onChange={(val) => setBillingAssignForm((p) => ({ ...p, assignedBillingUserId: val }))}
+                        options={[
+                          { value: '', label: 'None / Unassigned' },
+                          ...users
+                            .filter((u) => String(u.role || '').toUpperCase().includes('BILLING'))
+                            .map((u) => ({
+                              value: u._id || u.id,
+                              label: `${`${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email} (${u.role})`
+                            }))
+                        ]}
+                        statusColor="!py-2 !px-3 text-xs font-bold rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Assigned Billing Role
+                      </label>
+                      <CustomDropdown
+                        value={billingAssignForm.assignedBillingRole}
+                        onChange={(val) => setBillingAssignForm((p) => ({ ...p, assignedBillingRole: val }))}
+                        options={[
+                          { value: '', label: 'None' },
+                          ...Array.from(
+                            new Set([
+                              ...dynamicRoles.map((r) => r.name || r.code || r.slug).filter(Boolean),
+                              'BILLING_TEAM',
+                              'CHENNAI_BILLING_TEAM',
+                              'HYD_BILLING_TEAM'
+                            ])
+                          ).map((roleName) => ({ value: roleName, label: roleName }))
+                        ]}
+                        allowCustom
+                        statusColor="!py-2 !px-3 text-xs font-bold rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      PO Visibility Scope
+                    </label>
+                    <CustomDropdown
+                      value={billingAssignForm.poVisibilityScope}
+                      onChange={(val) => setBillingAssignForm((p) => ({ ...p, poVisibilityScope: val }))}
+                      options={[
+                        { value: 'AUTO', label: 'AUTO (Default)' },
+                        { value: 'ASSIGNED_ONLY', label: 'ASSIGNED_ONLY' },
+                        { value: 'ALL', label: 'ALL' }
+                      ]}
+                      statusColor="!py-2 !px-3 text-xs font-bold rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10"
+                    />
+                  </div>
+
+                  {/* Multi-select Billing Users */}
+                  <div>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 mb-1.5">
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                        Assigned Billing Users ({billingAssignForm.assignedBillingUserIds.length})
+                      </label>
+                      <div className="relative w-full sm:w-56">
+                        <FiSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
+                        <input
+                          type="text"
+                          value={billingUserSearch}
+                          onChange={(e) => setBillingUserSearch(e.target.value)}
+                          placeholder="Search billing users..."
+                          className="w-full pl-7 pr-6 py-1 rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/30"
+                        />
+                        {billingUserSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setBillingUserSearch('')}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                          >
+                            <FiX size={12} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="max-h-32 overflow-y-auto p-2 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {(() => {
+                        const q = billingUserSearch.trim().toLowerCase();
+                        const list = users.filter((u) => {
+                          if (!String(u.role || '').toUpperCase().includes('BILLING')) return false;
+                          if (!q) return true;
+                          return `${u.firstName || ''} ${u.lastName || ''} ${u.email || ''} ${u.phone || ''}`.toLowerCase().includes(q);
+                        });
+                        if (list.length === 0) {
+                          return <p className="col-span-2 text-xs text-slate-400 p-2 text-center">No matching billing users found.</p>;
+                        }
+                        return list.map((u) => {
+                          const uid = u._id || u.id;
+                          const checked = billingAssignForm.assignedBillingUserIds.includes(uid);
+                          return (
+                            <label key={uid} className="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-200/50 dark:hover:bg-white/5 text-xs cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleIdInBillingForm('assignedBillingUserIds', uid)}
+                                className="rounded"
+                              />
+                              <span className="truncate">
+                                {`${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email}
+                              </span>
+                            </label>
+                          );
+                        });
+                      })()}
+                    </div>
+                  </div>
+
+                  {/* Multi-select Sales Executives */}
+                  <div>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 mb-1.5">
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                        Assigned Sales Executives ({billingAssignForm.assignedSalesExecutiveIds.length})
+                      </label>
+                      <div className="relative w-full sm:w-56">
+                        <FiSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
+                        <input
+                          type="text"
+                          value={salesExecSearch}
+                          onChange={(e) => setSalesExecSearch(e.target.value)}
+                          placeholder="Search sales executives..."
+                          className="w-full pl-7 pr-6 py-1 rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/30"
+                        />
+                        {salesExecSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setSalesExecSearch('')}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                          >
+                            <FiX size={12} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="max-h-36 overflow-y-auto p-2 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {(() => {
+                        const q = salesExecSearch.trim().toLowerCase();
+                        const list = users.filter((u) => {
+                          if (!String(u.role || '').toUpperCase().includes('SALES')) return false;
+                          if (!q) return true;
+                          return `${u.firstName || ''} ${u.lastName || ''} ${u.email || ''} ${u.phone || ''}`.toLowerCase().includes(q);
+                        });
+                        if (list.length === 0) {
+                          return <p className="col-span-2 text-xs text-slate-400 p-2 text-center">No matching sales executives found.</p>;
+                        }
+                        return list.map((u) => {
+                          const uid = u._id || u.id;
+                          const checked = billingAssignForm.assignedSalesExecutiveIds.includes(uid);
+                          return (
+                            <label key={uid} className="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-200/50 dark:hover:bg-white/5 text-xs cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleIdInBillingForm('assignedSalesExecutiveIds', uid)}
+                                className="rounded"
+                              />
+                              <span className="truncate">
+                                {`${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email}
+                              </span>
+                            </label>
+                          );
+                        });
+                      })()}
+                    </div>
+                  </div>
+
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={billingAssignForm.syncReverse}
+                      onChange={(e) => setBillingAssignForm((p) => ({ ...p, syncReverse: e.target.checked }))}
+                      className="rounded"
+                    />
+                    Sync reverse assignment automatically (syncReverse)
+                  </label>
+
+                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-200/70 dark:border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => setBillingAssignUser(null)}
+                      className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={billingAssignSubmitting}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold bg-cyan-600 hover:bg-cyan-700 text-white cursor-pointer disabled:opacity-50"
+                    >
+                      {billingAssignSubmitting ? <FiLoader className="animate-spin" /> : <FiCheck />}
+                      <span>{billingAssignSubmitting ? 'Saving...' : 'Save Assignment'}</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>,
+            document.body
+          )}
       </div>
     );
 };

@@ -946,8 +946,8 @@ const ProductRequests = () => {
       {/* Create Product Request Modal (POST /product-requests) */}
       {isCreateModalOpen &&
         createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-            <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 dark:bg-black/60 backdrop-blur-lg">
+            <div className="w-full max-w-lg rounded-3xl bg-white/60 dark:bg-slate-900/50 border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden">
               <div className="px-6 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
                 <div>
                   <h2 className="text-base font-black text-slate-900 dark:text-white">

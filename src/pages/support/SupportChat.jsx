@@ -326,8 +326,18 @@ export default function SupportChat() {
       try {
         const res = await getSupportConversationMessagesApi(conversationId);
         const items = extractMessages(res);
-        setAdminMessages(items);
-        scrollToBottom();
+        let shouldScroll = !silent;
+        setAdminMessages((prev) => {
+          if (silent) {
+            const prevLastId = prev[prev.length - 1]?._id || prev[prev.length - 1]?.id;
+            const nextLastId = items[items.length - 1]?._id || items[items.length - 1]?.id;
+            if (items.length !== prev.length || prevLastId !== nextLastId) {
+              shouldScroll = true;
+            }
+          }
+          return items;
+        });
+        if (shouldScroll) scrollToBottom();
       } catch (err) {
         if (!silent) {
           toast.error(
@@ -348,9 +358,20 @@ export default function SupportChat() {
         const res = await getMySupportChatApi();
         const body = res?.data || {};
         const data = body.data ?? body;
+        const nextMessages = Array.isArray(data?.messages) ? data.messages : [];
+        let shouldScroll = !silent;
         setMyConversation(data?.conversation || null);
-        setMyMessages(Array.isArray(data?.messages) ? data.messages : []);
-        scrollToBottom();
+        setMyMessages((prev) => {
+          if (silent) {
+            const prevLastId = prev[prev.length - 1]?._id || prev[prev.length - 1]?.id;
+            const nextLastId = nextMessages[nextMessages.length - 1]?._id || nextMessages[nextMessages.length - 1]?.id;
+            if (nextMessages.length !== prev.length || prevLastId !== nextLastId) {
+              shouldScroll = true;
+            }
+          }
+          return nextMessages;
+        });
+        if (shouldScroll) scrollToBottom();
       } catch (err) {
         if (!silent) {
           toast.error(err.response?.data?.message || 'Failed to load your support chat');
@@ -375,6 +396,47 @@ export default function SupportChat() {
       fetchAdminMessages(selectedConversationId);
     }
   }, [activeMode, canManageSupport, selectedConversationId, fetchAdminMessages]);
+
+  // Fast silent polling for active messages (4s) and conversations list (8s)
+  useEffect(() => {
+    const MESSAGE_POLL_MS = 4000;
+    const CONVERSATION_POLL_MS = 8000;
+
+    const msgTimer = setInterval(() => {
+      if (document.hidden) return;
+      if (activeMode === 'inbox' && canManageSupport && selectedConversationId) {
+        fetchAdminMessages(selectedConversationId, { silent: true });
+      } else if (activeMode === 'my') {
+        fetchMyChat({ silent: true });
+      }
+    }, MESSAGE_POLL_MS);
+
+    const convTimer =
+      activeMode === 'inbox' && canManageSupport
+        ? setInterval(() => {
+            if (document.hidden) return;
+            fetchConversations({ silent: true });
+          }, CONVERSATION_POLL_MS)
+        : null;
+
+    const handleFocus = () => {
+      if (activeMode === 'inbox' && canManageSupport) {
+        fetchConversations({ silent: true });
+        if (selectedConversationId) {
+          fetchAdminMessages(selectedConversationId, { silent: true });
+        }
+      } else if (activeMode === 'my') {
+        fetchMyChat({ silent: true });
+      }
+    };
+
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      clearInterval(msgTimer);
+      if (convTimer) clearInterval(convTimer);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [activeMode, canManageSupport, selectedConversationId, fetchAdminMessages, fetchConversations, fetchMyChat]);
 
   const filteredConversations = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

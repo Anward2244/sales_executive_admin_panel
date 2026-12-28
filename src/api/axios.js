@@ -616,6 +616,58 @@ export const updateUserStatusApi = async (id, isActive) => {
   }
 };
 
+export const setUserPasswordApi = async (id, { password, newPassword, invalidateSessions = true }) => {
+  const pwd = newPassword ?? password;
+  const payload = {
+    password: pwd,
+    newPassword: pwd,
+    invalidateSessions: Boolean(invalidateSessions)
+  };
+  try {
+    return await api.patch(`/v1/users/${id}/password`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      try {
+        return await api.patch(`/users/${id}/password`, payload);
+      } catch (innerErr) {
+        if (innerErr.response?.status === 404) {
+          return await api.patch(`/admin/users/${id}/password`, payload);
+        }
+        throw innerErr;
+      }
+    }
+    throw err;
+  }
+};
+
+export const updateUserBillingAssignmentApi = async (id, payload = {}) => {
+  try {
+    return await api.patch(`/v1/users/${id}/billing-assignment`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      try {
+        return await api.patch(`/users/${id}/billing-assignment`, payload);
+      } catch (innerErr) {
+        if (innerErr.response?.status === 404) {
+          return await api.patch(`/admin/users/${id}/billing-assignment`, payload);
+        }
+        throw innerErr;
+      }
+    }
+    if (err.response?.status === 405) {
+      try {
+        return await api.put(`/v1/users/${id}/billing-assignment`, payload);
+      } catch (putErr) {
+        if (putErr.response?.status === 404) {
+          return await api.put(`/users/${id}/billing-assignment`, payload);
+        }
+        throw putErr;
+      }
+    }
+    throw err;
+  }
+};
+
 export const getPermissionsCatalogApi = async () => {
   try {
     return await api.get('/v1/users/permissions-catalog');
@@ -1223,6 +1275,49 @@ export const modifyPurchaseOrderApi = async (id, payload = {}) => {
   } catch (err) {
     if (err.response?.status === 404) {
       return await api.patch(`/purchase-orders/${id}`, payload);
+    }
+    throw err;
+  }
+};
+
+export const getPurchaseOrderBillingNotesApi = async (id) => {
+  try {
+    return await api.get(`/v1/purchase-orders/${id}/billing-notes`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get(`/purchase-orders/${id}/billing-notes`);
+    }
+    throw err;
+  }
+};
+
+export const addPurchaseOrderBillingNoteApi = async (id, payload = {}) => {
+  try {
+    return await api.post(`/v1/purchase-orders/${id}/billing-note`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/purchase-orders/${id}/billing-note`, payload);
+    }
+    if (err.response?.status === 405) {
+      try {
+        return await api.patch(`/v1/purchase-orders/${id}/billing-note`, payload);
+      } catch (patchErr) {
+        if (patchErr.response?.status === 404) {
+          return await api.patch(`/purchase-orders/${id}/billing-note`, payload);
+        }
+        throw patchErr;
+      }
+    }
+    throw err;
+  }
+};
+
+export const assignPurchaseOrderBillingApi = async (id, payload = {}) => {
+  try {
+    return await api.patch(`/v1/purchase-orders/${id}/assign-billing`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch(`/purchase-orders/${id}/assign-billing`, payload);
     }
     throw err;
   }
