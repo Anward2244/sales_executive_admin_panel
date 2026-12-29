@@ -1,7 +1,7 @@
 import { 
   FiHome, FiGrid, FiBriefcase, FiServer, 
   FiBell, FiBox, FiShoppingCart, FiPieChart, FiUsers, FiSettings,
-  FiUserCheck, FiList, FiMail, FiGitBranch, FiUserPlus, FiTag, FiFileText, FiShield, FiTool, FiMessageSquare, FiKey, FiSliders, FiInbox
+  FiUserCheck, FiList, FiMail, FiGitBranch, FiUserPlus, FiTag, FiFileText, FiShield, FiTool, FiMessageSquare, FiMessageCircle, FiKey, FiSliders, FiInbox, FiActivity, FiTrash2
 } from 'react-icons/fi';
 import { filterAccessibleMenus } from '../utils/rbac';
 
@@ -95,6 +95,9 @@ const PAGES = {
       'DISPATCH_PURCHASE_ORDERS',
       'MODIFY_PURCHASE_ORDERS',
       'MANAGE_INVOICES',
+      'VIEW_WORKFLOW_STAGES',
+      'MANAGE_WORKFLOW_STAGES',
+      'ASSIGN_ORDER_WORKFLOW',
     ],
     subMenus: [
       {
@@ -117,6 +120,12 @@ const PAGES = {
         icon: FiFileText,
         permissions: ['MANAGE_INVOICES'],
       },
+      {
+        path: '/purchase-orders/workflow',
+        name: 'Workflow Pipeline',
+        icon: FiGitBranch,
+        permissions: ['VIEW_WORKFLOW_STAGES', 'MANAGE_WORKFLOW_STAGES', 'ASSIGN_ORDER_WORKFLOW'],
+      },
     ]
   },
   NOTIFICATIONS: {
@@ -136,11 +145,22 @@ const PAGES = {
     baseRoles: ['sales_executive'],
     permissions: ['MANAGE_SUPPORT_CHAT'],
   },
+  INTERNAL_CHAT: {
+    path: '/internal-chat',
+    name: 'Internal Chat',
+    icon: FiMessageCircle,
+    baseRoles: ['sales_executive', 'billing_team', 'procurement_team', 'accounts_team', 'warehouse_team', 'chennai_billing_team'],
+    permissions: ['MANAGE_INTERNAL_CHAT_ACCESS', 'VIEW_DASHBOARD'],
+  },
   REPORTS: {
     path: '/reports',
     name: 'Reports',
     icon: FiPieChart,
     permissions: ['VIEW_REPORTS'],
+    subMenus: [
+      { path: '/reports', name: 'Analytics & Reports', icon: FiPieChart, permissions: ['VIEW_REPORTS'] },
+      { path: '/reports/team-activity', name: 'Team Activity', icon: FiActivity, permissions: ['VIEW_REPORTS'] },
+    ]
   },
   CUSTOM_FIELDS: {
     path: '/custom-fields',
@@ -153,6 +173,12 @@ const PAGES = {
     name: 'Maintenance',
     icon: FiTool,
     permissions: ['MANAGE_APP_SETTINGS'],
+  },
+  TRASH: {
+    path: '/trash',
+    name: 'Trash',
+    icon: FiTrash2,
+    permissions: ['DELETE_PURCHASE_ORDERS'],
   },
   SETTINGS: {
     path: '/settings',
@@ -174,8 +200,10 @@ export const getAccessibleMenus = (userPermissions = [], userRole = '') => {
     PAGES.PURCHASE_ORDERS,
     PAGES.NOTIFICATIONS,
     PAGES.SUPPORT_CHAT,
+    PAGES.INTERNAL_CHAT,
     PAGES.REPORTS,
     PAGES.CUSTOM_FIELDS,
+    PAGES.TRASH,
     PAGES.MAINTENANCE,
     PAGES.SETTINGS,
   ];

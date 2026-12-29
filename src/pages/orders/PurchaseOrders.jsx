@@ -56,6 +56,8 @@ import {
   modifyPurchaseOrderApi,
   switchPurchaseOrderCompanyApi,
   cancelPurchaseOrderApi,
+  deletePurchaseOrderApi,
+  bulkDeletePurchaseOrdersApi,
   getCompanyCodesApi,
   getCompaniesApi,
   getFirmsApi,
@@ -106,8 +108,8 @@ const PO_COLUMNS = [
   { id: 'status', label: 'Status' },
   { id: 'invoice', label: 'Invoice' },
   { id: 'email', label: 'Email' },
-  { id: 'date', label: 'Date' },
-  { id: 'actions', label: 'Actions', alwaysVisible: true }
+  { id: 'date', label: 'Date' }
+  // { id: 'actions', label: 'Actions', alwaysVisible: true }
 ];
 
 const getStatusBadge = (status) => {
@@ -139,6 +141,13 @@ const getStatusBadge = (status) => {
         icon: FiXCircle,
         className: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
         dot: 'bg-rose-500'
+      };
+    case 'CANCELLED':
+      return {
+        label: 'Cancelled',
+        icon: FiXCircle,
+        className: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30',
+        dot: 'bg-slate-500'
       };
     default:
       return {
@@ -484,6 +493,27 @@ const PurchaseOrders = () => {
       toast.error(err.response?.data?.message || err.message || 'Failed to cancel purchase order.');
     } finally {
       setCancelSubmitting(false);
+    }
+  };
+
+  const handleDeleteOrder = async (order) => {
+    const orderId = order?._id || order?.id;
+    if (!orderId) return;
+    const poLabel = order.poNumber || orderId;
+    const confirmed = await confirm(
+      `Permanently delete purchase order "${poLabel}"? This action cannot be undone.`
+    );
+    if (!confirmed) return;
+    try {
+      const res = await deletePurchaseOrderApi(orderId);
+      toast.success(res?.data?.message || `Purchase order ${poLabel} deleted.`);
+      setOrders((prev) => prev.filter((o) => (o._id || o.id) !== orderId));
+      if (selectedOrder && (selectedOrder._id || selectedOrder.id) === orderId) {
+        handleCloseDrawer();
+      }
+      fetchOrders?.(true);
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Failed to delete purchase order.');
     }
   };
 
@@ -1515,6 +1545,25 @@ const PurchaseOrders = () => {
     });
   };
 
+  // Bulk Soft Delete (POST /purchase-orders/bulk-delete)
+  const executeBulkSoftDelete = async () => {
+    const ids = Array.from(selectedOrderIds);
+    if (ids.length === 0) return;
+    const ok = await confirm(
+      `Move ${ids.length} selected purchase order(s) to Deleted POs?`
+    );
+    if (!ok) return;
+    try {
+      const res = await bulkDeletePurchaseOrdersApi(ids, 'Bulk moved to Deleted POs by Admin');
+      toast.success(res?.data?.message || `${ids.length} order(s) moved to Deleted POs.`);
+      setOrders((prev) => prev.filter((o) => !selectedOrderIds.has(o._id)));
+      setSelectedOrderIds(new Set());
+      fetchOrders?.(true);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete selected purchase orders.');
+    }
+  };
+
   // Bulk Export Execution
   const executeBulkExport = () => {
     const listToExport =
@@ -1615,6 +1664,18 @@ const PurchaseOrders = () => {
             >
               <FiRefreshCcw className={`text-sm ${refreshing ? 'animate-spin text-blue-600' : ''}`} />
             </button>
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => navigate('/trash?tab=orders')}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-bold rounded-xl border border-rose-500/25 transition-all shadow-xs cursor-pointer shrink-0 whitespace-nowrap"
+                title="View Deleted POs in Trash"
+              >
+                <FiTrash2 className="text-xs" />
+                <span className="hidden sm:inline">Deleted POs</span>
+              </button>
+            )}
           </div>
         }
       />
@@ -1892,7 +1953,7 @@ const PurchaseOrders = () => {
                     {isColVisible('invoice') && <th className={`${densityStyles.th} text-center`}>Invoice</th>}
                     {isColVisible('email') && <th className={`${densityStyles.th} text-center`}>Email</th>}
                     {isColVisible('date') && <th className={`${densityStyles.th} text-center`}>Date</th>}
-                    {isColVisible('actions') && <th className={`${densityStyles.th} text-center`}>Actions</th>}
+                    {/* {isColVisible('actions') && <th className={`${densityStyles.th} text-center`}>Actions</th>} */}
                   </tr>
                 </thead>
 
@@ -2148,6 +2209,14 @@ const PurchaseOrders = () => {
                                     by {order.approvedBy.firstName}
                                   </span>
                                 )}
+                                {!order.approvedBy && status === 'CANCELLED' && order.cancelledBy && (
+                                  <span
+                                    className="text-[9px] text-slate-400 mt-0.5 truncate max-w-[110px]"
+                                    title={`Cancelled by ${typeof order.cancelledBy === 'object' ? (order.cancelledBy.fullName || `${order.cancelledBy.firstName || ''} ${order.cancelledBy.lastName || ''}`.trim() || order.cancelledBy.email) : order.cancelledBy}`}
+                                  >
+                                    by {typeof order.cancelledBy === 'object' ? (order.cancelledBy.firstName || order.cancelledBy.fullName || order.cancelledBy.email) : order.cancelledBy}
+                                  </span>
+                                )}
                               </div>
                             </td>
                           )}
@@ -2224,11 +2293,11 @@ const PurchaseOrders = () => {
                             </td>
                           )}
 
-                          {/* Action Buttons */}
+                          {/* Action Buttons (commented out)
                           {isColVisible('actions') && (
                             <td className={`${densityStyles.td} text-center`}>
                               <div className="flex items-center justify-center gap-1.5">
-                                {/* Details (GET /purchase-orders/{id}) */}
+                                // Details (GET /purchase-orders/{id})
                                 <button
                                   type="button"
                                   onClick={() => handleViewOrderDetails(order)}
@@ -2239,7 +2308,7 @@ const PurchaseOrders = () => {
                                   <span>Details</span>
                                 </button>
 
-                                {/* Tally-style PO PDF (GET /purchase-orders/{id}/pdf) */}
+                                // Tally-style PO PDF (GET /purchase-orders/{id}/pdf)
                                 <button
                                   type="button"
                                   onClick={() => handleDownloadPoPdf(order)}
@@ -2284,10 +2353,10 @@ const PurchaseOrders = () => {
                                   </button>
                                 )}
 
-                                {/* Status Transitions */}
+                                // Status Transitions
                                 {isPending && (canApproveOrders || canRejectOrders) && (
                                   <>
-                                    {/* Approve (PATCH /purchase-orders/{id}/approve) */}
+                                    // Approve (PATCH /purchase-orders/{id}/approve)
                                     {canApproveOrders && (
                                       <button
                                         type="button"
@@ -2305,7 +2374,7 @@ const PurchaseOrders = () => {
                                       </button>
                                     )}
 
-                                    {/* Reject (PATCH /purchase-orders/{id}/reject) */}
+                                    // Reject (PATCH /purchase-orders/{id}/reject)
                                     {canRejectOrders && (
                                       <button
                                         type="button"
@@ -2322,7 +2391,7 @@ const PurchaseOrders = () => {
                                 )}
 
                                 {canDispatchOrders && isDispatchable && (
-                                  /* Dispatch (PATCH /purchase-orders/{id}/dispatch) */
+                                  // Dispatch (PATCH /purchase-orders/{id}/dispatch)
                                   <button
                                     type="button"
                                     onClick={() => handleOpenDispatchModal(order)}
@@ -2337,6 +2406,7 @@ const PurchaseOrders = () => {
                               </div>
                             </td>
                           )}
+                          */}
                         </tr>
                       );
                     };
@@ -2981,9 +3051,77 @@ const PurchaseOrders = () => {
 
                   {/* Order Notes / Rejection Reason */}
                   {selectedOrder.notes && (
-                    <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs">
-                      <span className="font-bold text-amber-700 dark:text-amber-300 block mb-0.5">Order Notes:</span>
-                      <p className="text-slate-700 dark:text-slate-200 italic">"{selectedOrder.notes}"</p>
+                    <div className="mb-5 p-4 rounded-2xl bg-gradient-to-r from-amber-100/95 via-amber-50/95 to-yellow-50/90 dark:from-amber-500/25 dark:via-amber-500/15 dark:to-yellow-500/10 border-2 border-amber-400/80 dark:border-amber-400/50 border-l-[6px] border-l-amber-500 shadow-md shadow-amber-500/15">
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-amber-900 dark:text-amber-200">
+                          <span className="w-6 h-6 rounded-lg bg-amber-500 text-white flex items-center justify-center shadow-xs">
+                            <FiAlertCircle className="text-sm" />
+                          </span>
+                          Order Notes
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-amber-500 text-white shadow-xs">
+                          Important
+                        </span>
+                      </div>
+                      <p className="text-sm font-bold text-amber-950 dark:text-amber-50 leading-relaxed whitespace-pre-wrap pl-8">
+                        {selectedOrder.notes}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Internal Billing Notes (highlighted below Order Notes) */}
+                  {Array.isArray(selectedOrder.billingNotes) && selectedOrder.billingNotes.length > 0 && (
+                    <div className="mb-5 p-4 rounded-2xl bg-gradient-to-r from-amber-100/95 via-amber-50/95 to-yellow-50/90 dark:from-amber-500/25 dark:via-amber-500/15 dark:to-yellow-500/10 border-2 border-amber-400/80 dark:border-amber-400/50 border-l-[6px] border-l-amber-500 shadow-md shadow-amber-500/15 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-amber-900 dark:text-amber-200">
+                          <span className="w-6 h-6 rounded-lg bg-amber-500 text-white flex items-center justify-center shadow-xs">
+                            <FiAlertCircle className="text-sm" />
+                          </span>
+                          Billing Notes ({selectedOrder.billingNotes.length})
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-amber-500 text-white shadow-xs">
+                          Important
+                        </span>
+                      </div>
+                      <div className="space-y-2 pl-8">
+                        {selectedOrder.billingNotes.map((bn, idx) => {
+                          const isObj = bn && typeof bn === 'object';
+                          const text = isObj ? (bn.note || bn.text || bn.message || bn.reason || '') : String(bn || '');
+                          const author = isObj
+                            ? (bn.authorName || bn.createdByName || (bn.createdBy && typeof bn.createdBy === 'object' ? `${bn.createdBy.firstName || ''} ${bn.createdBy.lastName || ''}`.trim() : '') || '')
+                            : '';
+                          const role = isObj ? (bn.authorRole || bn.team || '') : '';
+                          const targetCompany = isObj ? (bn.suggestedCompanyName || bn.companyName || '') : '';
+                          return (
+                            <div
+                              key={(isObj && (bn._id || bn.id)) || idx}
+                              className="p-2.5 rounded-xl bg-white/70 dark:bg-amber-950/30 border border-amber-400/40 dark:border-amber-400/25 space-y-1"
+                            >
+                              <p className="text-sm font-bold text-amber-950 dark:text-amber-50 leading-relaxed whitespace-pre-wrap">
+                                {text}
+                              </p>
+                              {(author || role || targetCompany || (isObj && bn.createdAt)) && (
+                                <div className="flex flex-wrap items-center gap-2 text-[10px] text-amber-800/80 dark:text-amber-200/80">
+                                  {author && <span className="font-bold">{author}</span>}
+                                  {role && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-900 dark:text-amber-200 font-semibold">
+                                      {role}
+                                    </span>
+                                  )}
+                                  {targetCompany && (
+                                    <span className="px-1.5 py-0.5 rounded bg-white/80 dark:bg-amber-900/40 border border-amber-400/40 font-semibold">
+                                      Bill from: {targetCompany}
+                                    </span>
+                                  )}
+                                  {isObj && bn.createdAt && (
+                                    <span className="font-mono opacity-80">{formatDateTimeDDMMYYYY(bn.createdAt)}</span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
 
@@ -2993,6 +3131,140 @@ const PurchaseOrders = () => {
                         <FiXCircle /> Rejection Reason:
                       </span>
                       <p className="text-slate-700 dark:text-slate-200 italic">"{selectedOrder.rejectionReason}"</p>
+                    </div>
+                  )}
+
+                  {(selectedOrder.cancellationReason || selectedOrder.cancelledAt || selectedOrder.cancelledBy) && (
+                    <div className="mb-4 p-3.5 rounded-2xl bg-slate-500/10 border border-slate-500/20 text-xs space-y-1">
+                      <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                        <FiXCircle /> Cancelled Details:
+                      </span>
+                      {selectedOrder.cancellationReason && (
+                        <p className="text-slate-700 dark:text-slate-200 italic">"{selectedOrder.cancellationReason}"</p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        {selectedOrder.cancelledBy && (
+                          <span>
+                            By:{' '}
+                            <span className="font-semibold text-slate-700 dark:text-slate-200">
+                              {typeof selectedOrder.cancelledBy === 'object'
+                                ? (selectedOrder.cancelledBy.fullName ||
+                                    `${selectedOrder.cancelledBy.firstName || ''} ${selectedOrder.cancelledBy.lastName || ''}`.trim() ||
+                                    selectedOrder.cancelledBy.email)
+                                : selectedOrder.cancelledBy}
+                            </span>
+                          </span>
+                        )}
+                        {selectedOrder.cancelledAt && (
+                          <span className="font-mono">{formatDateTimeDDMMYYYY(selectedOrder.cancelledAt)}</span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Workflow Stage & SLA */}
+                  {selectedOrder.workflow && (selectedOrder.workflow.currentStageName || selectedOrder.workflow.currentStageKey) && (
+                    <div className="mb-4 p-4 rounded-2xl bg-blue-500/5 border border-blue-500/20 text-xs space-y-2.5">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <h4 className="font-bold text-blue-700 dark:text-blue-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                          <FiLayers /> Workflow Stage
+                        </h4>
+                        {selectedOrder.workflow.currentAssignedRole && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20">
+                            {String(selectedOrder.workflow.currentAssignedRole).replace(/_/g, ' ')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900 dark:text-white">
+                          {selectedOrder.workflow.currentStageName || selectedOrder.workflow.currentStageKey}
+                        </span>
+                        {selectedOrder.workflow.slaDueAt && (
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                            SLA Due: {formatDateTimeDDMMYYYY(selectedOrder.workflow.slaDueAt)}
+                          </span>
+                        )}
+                      </div>
+                      {Array.isArray(selectedOrder.workflow.stageHistory) && selectedOrder.workflow.stageHistory.length > 0 && (
+                        <div className="pt-2 border-t border-blue-500/15 space-y-1.5">
+                          {selectedOrder.workflow.stageHistory.map((sh, idx) => (
+                            <div key={sh._id || idx} className="flex flex-wrap items-start justify-between gap-2 text-[11px]">
+                              <div className="text-slate-600 dark:text-slate-300">
+                                <span className="font-bold text-slate-800 dark:text-slate-100">{sh.action}</span>
+                                {sh.stageName ? ` • ${sh.stageName}` : ''}
+                                {sh.actedByName ? ` — ${sh.actedByName}` : ''}
+                                {sh.remarks && (
+                                  <span className="block text-slate-500 dark:text-slate-400 italic">{sh.remarks}</span>
+                                )}
+                              </div>
+                              {sh.actedAt && (
+                                <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                                  {formatDateTimeDDMMYYYY(sh.actedAt)}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Actor Summary */}
+                  {selectedOrder.actorSummary && Object.values(selectedOrder.actorSummary).some(Boolean) && (
+                    <div className="mb-4 p-4 rounded-2xl bg-slate-50/80 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 space-y-2.5">
+                      <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                        <FiUser className="text-blue-500" /> Action Summary
+                      </h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                        {[
+                          { key: 'createdBy', label: 'Created By' },
+                          { key: 'approvedBy', label: 'Approved By' },
+                          { key: 'rejectedBy', label: 'Rejected By' },
+                          { key: 'billedBy', label: 'Billed By' },
+                          { key: 'invoiceUploadedBy', label: 'Invoice Uploaded By' },
+                          { key: 'dispatchedBy', label: 'Dispatched By' },
+                          { key: 'modifiedBy', label: 'Modified By' },
+                          { key: 'cancelledBy', label: 'Cancelled By' }
+                        ]
+                          .filter(({ key }) => selectedOrder.actorSummary[key])
+                          .map(({ key, label }) => {
+                            const actor = selectedOrder.actorSummary[key];
+                            const actorName =
+                              actor.fullName ||
+                              actor.name ||
+                              `${actor.firstName || ''} ${actor.lastName || ''}`.trim() ||
+                              actor.email ||
+                              '-';
+                            return (
+                              <div
+                                key={key}
+                                className="p-2.5 rounded-xl bg-white/70 dark:bg-slate-900/40 border border-slate-200/70 dark:border-white/10"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                    {label}
+                                  </span>
+                                  {actor.role && (
+                                    <span className="text-[9px] font-semibold text-slate-400">
+                                      {String(actor.role).replace(/_/g, ' ')}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="font-bold text-slate-900 dark:text-white mt-0.5 truncate">{actorName}</p>
+                                {actor.at && (
+                                  <p className="text-[10px] font-mono text-slate-400 mt-0.5">
+                                    {formatDateTimeDDMMYYYY(actor.at)}
+                                  </p>
+                                )}
+                                {actor.detail && (
+                                  <p className="text-[10px] text-slate-500 dark:text-slate-400 italic mt-0.5 truncate" title={actor.detail}>
+                                    {actor.detail}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                      </div>
                     </div>
                   )}
 
@@ -3095,8 +3367,8 @@ const PurchaseOrders = () => {
                               ? `${changer.firstName || ''} ${changer.lastName || ''}`.trim() || changer.name || changer.email
                               : changer
                             : 'System';
-                          const changerRole = typeof changer === 'object' ? changer.role : null;
-                          const changerEmail = typeof changer === 'object' ? changer.email : null;
+                          const changerRole = changer && typeof changer === 'object' ? changer.role : null;
+                          const changerEmail = changer && typeof changer === 'object' ? changer.email : null;
 
                           return (
                             <div key={hIdx} className="relative">
@@ -3244,8 +3516,18 @@ const PurchaseOrders = () => {
                       Close Drawer
                     </button>
 
-                    {(canApproveOrders || canRejectOrders || canManageInvoices || canDispatchOrders || canModifyApprovedOrders) && (
+                    {(isAdmin || canApproveOrders || canRejectOrders || canManageInvoices || canDispatchOrders || canModifyApprovedOrders) && (
                       <div className="flex flex-wrap items-center justify-end gap-2">
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteOrder(selectedOrder)}
+                            className="px-3.5 py-2 rounded-xl bg-rose-600/10 hover:bg-rose-600 text-rose-600 hover:text-white font-bold text-xs flex items-center gap-1.5 border border-rose-500/30 cursor-pointer transition-colors whitespace-nowrap"
+                          >
+                            <FiTrash2 size={13} />
+                            <span>Delete PO</span>
+                          </button>
+                        )}
                         {((selectedOrder.status === 'PENDING' && (canRejectOrders || canModifyApprovedOrders || user?._id === (selectedOrder.createdBy?._id || selectedOrder.createdBy))) ||
                           (selectedOrder.status === 'APPROVED' && !hasAttachedInvoice(selectedOrder) && canModifyApprovedOrders)) && (
                           <button
@@ -3874,6 +4156,16 @@ const PurchaseOrders = () => {
                       setBulkRejectReason('');
                       setBulkActionModal('reject');
                     }
+                  }
+                ]
+              : []),
+            ...(isAdmin
+              ? [
+                  {
+                    label: 'Move to Deleted',
+                    icon: FiTrash2,
+                    variant: 'danger',
+                    onClick: executeBulkSoftDelete
                   }
                 ]
               : []),

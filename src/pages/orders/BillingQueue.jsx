@@ -10,6 +10,7 @@ import {
   FiPackage,
   FiTruck,
   FiX,
+  FiXCircle,
   FiEye,
   FiAlertCircle,
   FiRefreshCcw,
@@ -95,6 +96,27 @@ const getStatusBadge = (status) => {
         icon: FiTruck,
         className: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20',
         dot: 'bg-blue-500'
+      };
+    case 'PENDING':
+      return {
+        label: 'Pending',
+        icon: FiClock,
+        className: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20',
+        dot: 'bg-amber-500'
+      };
+    case 'REJECTED':
+      return {
+        label: 'Rejected',
+        icon: FiXCircle,
+        className: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
+        dot: 'bg-rose-500'
+      };
+    case 'CANCELLED':
+      return {
+        label: 'Cancelled',
+        icon: FiXCircle,
+        className: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30',
+        dot: 'bg-slate-500'
       };
     case 'APPROVED':
     default:
@@ -1179,7 +1201,7 @@ const BillingQueue = () => {
                     {isColVisible('invoice') && <th className={`${densityStyles.th} text-center`}>Invoice</th>}
                     {isColVisible('email') && <th className={`${densityStyles.th} text-center`}>Email</th>}
                     {isColVisible('date') && <th className={`${densityStyles.th} text-center`}>Approved / Date</th>}
-                    {isColVisible('actions') && <th className={`${densityStyles.th} text-center`}>Actions</th>}
+                    {/* {isColVisible('actions') && <th className={`${densityStyles.th} text-center`}>Actions</th>} */}
                   </tr>
                 </thead>
 
@@ -1469,7 +1491,7 @@ const BillingQueue = () => {
                             </td>
                           )}
 
-                          {isColVisible('actions') && (
+                          {/* {isColVisible('actions') && (
                             <td className={`${densityStyles.td} text-center`}>
                               <div className="flex items-center justify-center gap-1.5">
                                 <button
@@ -1539,7 +1561,7 @@ const BillingQueue = () => {
                                 )}
                               </div>
                             </td>
-                          )}
+                          )} */}
                         </tr>
                       );
                     };
@@ -1906,6 +1928,82 @@ const BillingQueue = () => {
                     )}
                   </div>
 
+                  {/* Order Notes */}
+                  {selectedOrder.notes && (
+                    <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-100/95 via-amber-50/95 to-yellow-50/90 dark:from-amber-500/25 dark:via-amber-500/15 dark:to-yellow-500/10 border-2 border-amber-400/80 dark:border-amber-400/50 border-l-[6px] border-l-amber-500 shadow-md shadow-amber-500/15">
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-amber-900 dark:text-amber-200">
+                          <span className="w-6 h-6 rounded-lg bg-amber-500 text-white flex items-center justify-center shadow-xs">
+                            <FiAlertCircle className="text-sm" />
+                          </span>
+                          Order Notes
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-amber-500 text-white shadow-xs">
+                          Important
+                        </span>
+                      </div>
+                      <p className="text-sm font-bold text-amber-950 dark:text-amber-50 leading-relaxed whitespace-pre-wrap pl-8">
+                        {selectedOrder.notes}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Internal Billing Notes (highlighted below Order Notes) */}
+                  {Array.isArray(selectedOrder.billingNotes) && selectedOrder.billingNotes.length > 0 && (
+                    <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-100/95 via-amber-50/95 to-yellow-50/90 dark:from-amber-500/25 dark:via-amber-500/15 dark:to-yellow-500/10 border-2 border-amber-400/80 dark:border-amber-400/50 border-l-[6px] border-l-amber-500 shadow-md shadow-amber-500/15 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-amber-900 dark:text-amber-200">
+                          <span className="w-6 h-6 rounded-lg bg-amber-500 text-white flex items-center justify-center shadow-xs">
+                            <FiAlertCircle className="text-sm" />
+                          </span>
+                          Billing Notes ({selectedOrder.billingNotes.length})
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-amber-500 text-white shadow-xs">
+                          Important
+                        </span>
+                      </div>
+                      <div className="space-y-2 pl-8">
+                        {selectedOrder.billingNotes.map((bn, idx) => {
+                          const isObj = bn && typeof bn === 'object';
+                          const text = isObj ? (bn.note || bn.text || bn.message || bn.reason || '') : String(bn || '');
+                          const author = isObj
+                            ? (bn.authorName || bn.createdByName || (bn.createdBy && typeof bn.createdBy === 'object' ? `${bn.createdBy.firstName || ''} ${bn.createdBy.lastName || ''}`.trim() : '') || '')
+                            : '';
+                          const role = isObj ? (bn.authorRole || bn.team || '') : '';
+                          const targetCompany = isObj ? (bn.suggestedCompanyName || bn.companyName || '') : '';
+                          return (
+                            <div
+                              key={(isObj && (bn._id || bn.id)) || idx}
+                              className="p-2.5 rounded-xl bg-white/70 dark:bg-amber-950/30 border border-amber-400/40 dark:border-amber-400/25 space-y-1"
+                            >
+                              <p className="text-sm font-bold text-amber-950 dark:text-amber-50 leading-relaxed whitespace-pre-wrap">
+                                {text}
+                              </p>
+                              {(author || role || targetCompany || (isObj && bn.createdAt)) && (
+                                <div className="flex flex-wrap items-center gap-2 text-[10px] text-amber-800/80 dark:text-amber-200/80">
+                                  {author && <span className="font-bold">{author}</span>}
+                                  {role && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-900 dark:text-amber-200 font-semibold">
+                                      {role}
+                                    </span>
+                                  )}
+                                  {targetCompany && (
+                                    <span className="px-1.5 py-0.5 rounded bg-white/80 dark:bg-amber-900/40 border border-amber-400/40 font-semibold">
+                                      Bill from: {targetCompany}
+                                    </span>
+                                  )}
+                                  {isObj && bn.createdAt && (
+                                    <span className="font-mono opacity-80">{formatDateTimeDDMMYYYY(bn.createdAt)}</span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Billing Invoice Card */}
                   {(() => {
                     const invMeta = getOrderInvoiceMeta(selectedOrder);
@@ -2110,6 +2208,73 @@ const BillingQueue = () => {
                         ₹{(selectedOrder.totalAmount || selectedOrder.totalValue || selectedOrder.subtotal || 0).toLocaleString('en-IN')}
                       </span>
                     </div>
+                  </div>
+
+                  {/* Status History & Complete Audit Log */}
+                  <div className="p-4 rounded-2xl bg-slate-50/70 dark:bg-white/[0.02] border border-slate-200/80 dark:border-white/10 space-y-3">
+                    <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                      <FiActivity className="text-blue-500" /> Complete Status History & Audit Log
+                    </h4>
+
+                    {Array.isArray(selectedOrder.statusHistory) && selectedOrder.statusHistory.length > 0 ? (
+                      <div className="relative pl-6 space-y-4 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200 dark:before:bg-white/10">
+                        {selectedOrder.statusHistory.map((historyItem, hIdx) => {
+                          const st = historyItem.newStatus || historyItem.status || 'PENDING';
+                          const badge = getStatusBadge(st);
+                          const BadgeIcon = badge.icon;
+                          const changer = historyItem.changedBy;
+                          const changerName = changer
+                            ? typeof changer === 'object'
+                              ? `${changer.firstName || ''} ${changer.lastName || ''}`.trim() || changer.name || changer.email
+                              : changer
+                            : 'System';
+                          const changerRole = changer && typeof changer === 'object' ? changer.role : null;
+                          const changerEmail = changer && typeof changer === 'object' ? changer.email : null;
+
+                          return (
+                            <div key={historyItem._id || hIdx} className="relative">
+                              <span
+                                className={`absolute -left-6 top-0.5 w-4 h-4 rounded-full flex items-center justify-center border-2 border-white dark:border-slate-900 ${badge.dot}`}
+                              />
+                              <div className="text-xs">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold uppercase text-[9px] border ${badge.className}`}
+                                  >
+                                    <BadgeIcon className="text-[10px]" />
+                                    {st}
+                                  </span>
+                                  <span className="text-[11px] text-slate-400 font-mono">
+                                    {formatDateTimeDDMMYYYY(historyItem.createdAt || historyItem.timestamp || historyItem.date)}
+                                  </span>
+                                </div>
+                                {changer && (
+                                  <p className="text-slate-600 dark:text-slate-300 mt-1 flex items-center gap-1.5 flex-wrap">
+                                    <span>Action by:</span>
+                                    <span className="font-bold text-slate-900 dark:text-white">{changerName}</span>
+                                    {changerRole && (
+                                      <span className="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-white/10 text-[9px] font-bold uppercase text-slate-600 dark:text-slate-300">
+                                        {changerRole}
+                                      </span>
+                                    )}
+                                    {changerEmail && (
+                                      <span className="text-[10px] text-slate-400">({changerEmail})</span>
+                                    )}
+                                  </p>
+                                )}
+                                {historyItem.reason && (
+                                  <p className="text-slate-500 dark:text-slate-400 italic mt-0.5">
+                                    Reason: &quot;{historyItem.reason}&quot;
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-400 italic">No status history entries recorded yet.</p>
+                    )}
                   </div>
                 </div>
 

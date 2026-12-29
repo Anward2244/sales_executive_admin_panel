@@ -257,6 +257,17 @@ export const getReportsApi = async (params = {}) => {
   }
 };
 
+export const getTeamActivityReportApi = async (params = {}) => {
+  try {
+    return await api.get('/v1/reports/team-activity', { params });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/reports/team-activity', { params });
+    }
+    throw err;
+  }
+};
+
 // Generic helper to fetch all paginated table data across pages
 const fetchAllPages = async (primaryEndpoint, fallbackEndpoint, params = {}) => {
   const requestParams = { limit: 1000, ...params };
@@ -380,6 +391,59 @@ export const deleteCompanyApi = async (id) => {
   }
 };
 
+export const getDeletedCompaniesApi = async (params = {}) => {
+  return fetchAllPages('/v1/companies/deleted', '/companies/deleted', params);
+};
+
+export const bulkDeleteCompaniesApi = async (ids = [], reason = '') => {
+  const payload = { ids, ...(reason ? { reason } : {}) };
+  try {
+    return await api.post('/v1/companies/bulk-delete', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/companies/bulk-delete', payload);
+    }
+    throw err;
+  }
+};
+
+export const bulkPermanentDeleteCompaniesApi = async (ids = []) => {
+  const payload = { ids };
+  try {
+    return await api.post('/v1/companies/deleted/bulk-permanent', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/companies/deleted/bulk-permanent', payload);
+    }
+    throw err;
+  }
+};
+
+export const restoreCompanyApi = async (id, reason = '') => {
+  const enc = encodeURIComponent(id);
+  const payload = reason ? { reason } : {};
+  try {
+    return await api.post(`/v1/companies/${enc}/restore`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/companies/${enc}/restore`, payload);
+    }
+    throw err;
+  }
+};
+
+export const permanentDeleteCompanyApi = async (id) => {
+  const enc = encodeURIComponent(id);
+  try {
+    return await api.delete(`/v1/companies/${enc}/permanent`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.delete(`/companies/${enc}/permanent`);
+    }
+    throw err;
+  }
+};
+
 
 export const getFirmsApi = async (params = {}) => {
   return fetchAllPages('/v1/firms', '/firms', params);
@@ -424,6 +488,59 @@ export const deleteFirmApi = async (id) => {
   } catch (err) {
     if (err.response?.status === 404) {
       return await api.delete(`/firms/${id}`);
+    }
+    throw err;
+  }
+};
+
+export const getDeletedFirmsApi = async (params = {}) => {
+  return fetchAllPages('/v1/firms/deleted', '/firms/deleted', params);
+};
+
+export const bulkDeleteFirmsApi = async (ids = [], reason = '') => {
+  const payload = { ids, ...(reason ? { reason } : {}) };
+  try {
+    return await api.post('/v1/firms/bulk-delete', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/firms/bulk-delete', payload);
+    }
+    throw err;
+  }
+};
+
+export const bulkPermanentDeleteFirmsApi = async (ids = []) => {
+  const payload = { ids };
+  try {
+    return await api.post('/v1/firms/deleted/bulk-permanent', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/firms/deleted/bulk-permanent', payload);
+    }
+    throw err;
+  }
+};
+
+export const restoreFirmApi = async (id, reason = '') => {
+  const enc = encodeURIComponent(id);
+  const payload = reason ? { reason } : {};
+  try {
+    return await api.post(`/v1/firms/${enc}/restore`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/firms/${enc}/restore`, payload);
+    }
+    throw err;
+  }
+};
+
+export const permanentDeleteFirmApi = async (id) => {
+  const enc = encodeURIComponent(id);
+  try {
+    return await api.delete(`/v1/firms/${enc}/permanent`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.delete(`/firms/${enc}/permanent`);
     }
     throw err;
   }
@@ -568,38 +685,175 @@ export const bulkReviewFirmsApi = async (payload) => {
 
 
 
+const cleanStringArray = (value) =>
+  Array.isArray(value)
+    ? value.map((item) => (typeof item === 'object' && item !== null ? (item._id || item.id || '') : String(item ?? '')).trim()).filter(Boolean)
+    : undefined;
+
+const sanitizeUserPayload = (userData = {}, { isUpdate = false } = {}) => {
+  const payload = {};
+  const setIfDefined = (key, val) => {
+    if (val !== undefined) payload[key] = val;
+  };
+
+  setIfDefined('name', typeof userData.name === 'string' ? userData.name.trim() : userData.name);
+  setIfDefined('fullName', typeof userData.fullName === 'string' ? userData.fullName.trim() : userData.fullName);
+  setIfDefined('firstName', typeof userData.firstName === 'string' ? userData.firstName.trim() : userData.firstName);
+  setIfDefined('lastName', typeof userData.lastName === 'string' ? userData.lastName.trim() : userData.lastName);
+
+  if (payload.firstName !== undefined || payload.lastName !== undefined) {
+    const derivedFullName = [payload.firstName, payload.lastName].filter(Boolean).join(' ').trim();
+    if (derivedFullName && !isUpdate) {
+      if (payload.name === undefined) payload.name = derivedFullName;
+      if (payload.fullName === undefined) payload.fullName = derivedFullName;
+    }
+  }
+
+  setIfDefined('email', typeof userData.email === 'string' ? userData.email.trim() : userData.email);
+  setIfDefined('password', userData.password);
+  if (isUpdate) {
+    setIfDefined('invalidateSessions', userData.invalidateSessions !== undefined ? Boolean(userData.invalidateSessions) : undefined);
+  }
+  setIfDefined('phone', typeof userData.phone === 'string' ? userData.phone.trim() : userData.phone);
+  setIfDefined('role', userData.role);
+  if (userData.permissions !== undefined) {
+    setIfDefined('permissions', cleanStringArray(userData.permissions));
+  }
+  setIfDefined('assignedBillingUserId', userData.assignedBillingUserId);
+  if (userData.assignedBillingUserIds !== undefined) {
+    setIfDefined('assignedBillingUserIds', cleanStringArray(userData.assignedBillingUserIds));
+  }
+  setIfDefined('assignedBillingRole', userData.assignedBillingRole);
+  if (userData.assignedSalesExecutiveIds !== undefined) {
+    setIfDefined('assignedSalesExecutiveIds', cleanStringArray(userData.assignedSalesExecutiveIds));
+  }
+  setIfDefined('poVisibilityScope', userData.poVisibilityScope);
+  if (isUpdate) {
+    setIfDefined('profileImage', typeof userData.profileImage === 'string' ? userData.profileImage.trim() : userData.profileImage);
+  }
+  setIfDefined('isActive', userData.isActive !== undefined ? Boolean(userData.isActive) : undefined);
+
+  // Preserve any additional supported fields passed by existing callers
+  ['employeeCode', 'reportingManager', 'territory', 'emergencyContact', 'assignedCompanyIds'].forEach((key) => {
+    setIfDefined(key, userData[key]);
+  });
+
+  return payload;
+};
+
 export const getUsersApi = async (params = {}) => {
   return fetchAllPages('/v1/users', '/users', params);
 };
 
 export const getUserByIdApi = async (id) => {
+  const enc = encodeURIComponent(id);
   try {
-    return await api.get(`/v1/users/${id}`);
+    return await api.get(`/v1/users/${enc}`);
   } catch (err) {
     if (err.response?.status === 404) {
-      return await api.get(`/users/${id}`);
+      return await api.get(`/users/${enc}`);
+    }
+    throw err;
+  }
+};
+
+export const getUserActivityApi = async (id, params = {}) => {
+  const enc = encodeURIComponent(id);
+  try {
+    return await api.get(`/v1/users/${enc}/activity`, { params });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get(`/users/${enc}/activity`, { params });
     }
     throw err;
   }
 };
 
 export const createUserApi = async (userData) => {
+  const payload = sanitizeUserPayload(userData, { isUpdate: false });
   try {
-    return await api.post('/v1/users', userData);
+    return await api.post('/v1/users', payload);
   } catch (err) {
     if (err.response?.status === 404) {
-      return await api.post('/users', userData);
+      return await api.post('/users', payload);
     }
     throw err;
   }
 };
 
 export const updateUserApi = async (id, userData) => {
+  const enc = encodeURIComponent(id);
+  const payload = sanitizeUserPayload(userData, { isUpdate: true });
   try {
-    return await api.patch(`/v1/users/${id}`, userData);
+    return await api.patch(`/v1/users/${enc}`, payload);
   } catch (err) {
     if (err.response?.status === 404) {
-      return await api.patch(`/users/${id}`, userData);
+      return await api.patch(`/users/${enc}`, payload);
+    }
+    throw err;
+  }
+};
+
+export const deleteUserApi = async (id) => {
+  const enc = encodeURIComponent(id);
+  try {
+    return await api.delete(`/v1/users/${enc}`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.delete(`/users/${enc}`);
+    }
+    throw err;
+  }
+};
+
+export const getDeletedUsersApi = async (params = {}) => {
+  return fetchAllPages('/v1/users/deleted', '/users/deleted', params);
+};
+
+export const bulkDeleteUsersApi = async (ids = [], reason = '') => {
+  const payload = { ids, ...(reason ? { reason } : {}) };
+  try {
+    return await api.post('/v1/users/bulk-delete', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/users/bulk-delete', payload);
+    }
+    throw err;
+  }
+};
+
+export const bulkPermanentDeleteUsersApi = async (ids = []) => {
+  const payload = { ids };
+  try {
+    return await api.post('/v1/users/deleted/bulk-permanent', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/users/deleted/bulk-permanent', payload);
+    }
+    throw err;
+  }
+};
+
+export const restoreUserApi = async (id, reason = '') => {
+  const enc = encodeURIComponent(id);
+  const payload = reason ? { reason } : {};
+  try {
+    return await api.post(`/v1/users/${enc}/restore`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/users/${enc}/restore`, payload);
+    }
+    throw err;
+  }
+};
+
+export const permanentDeleteUserApi = async (id) => {
+  const enc = encodeURIComponent(id);
+  try {
+    return await api.delete(`/v1/users/${enc}/permanent`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.delete(`/users/${enc}/permanent`);
     }
     throw err;
   }
@@ -660,6 +914,35 @@ export const updateUserBillingAssignmentApi = async (id, payload = {}) => {
       } catch (putErr) {
         if (putErr.response?.status === 404) {
           return await api.put(`/users/${id}/billing-assignment`, payload);
+        }
+        throw putErr;
+      }
+    }
+    throw err;
+  }
+};
+
+export const updateUserTeamAssignmentApi = async (id, payload = {}) => {
+  const enc = encodeURIComponent(id);
+  try {
+    return await api.patch(`/v1/users/${enc}/team-assignment`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      try {
+        return await api.patch(`/users/${enc}/team-assignment`, payload);
+      } catch (innerErr) {
+        if (innerErr.response?.status === 404) {
+          return await api.patch(`/admin/users/${enc}/team-assignment`, payload);
+        }
+        throw innerErr;
+      }
+    }
+    if (err.response?.status === 405) {
+      try {
+        return await api.put(`/v1/users/${enc}/team-assignment`, payload);
+      } catch (putErr) {
+        if (putErr.response?.status === 404) {
+          return await api.put(`/users/${enc}/team-assignment`, payload);
         }
         throw putErr;
       }
@@ -1269,6 +1552,71 @@ export const cancelPurchaseOrderApi = async (id, payload = {}) => {
   }
 };
 
+export const deletePurchaseOrderApi = async (id) => {
+  const enc = encodeURIComponent(id);
+  try {
+    return await api.delete(`/v1/purchase-orders/${enc}`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.delete(`/purchase-orders/${enc}`);
+    }
+    throw err;
+  }
+};
+
+export const getDeletedPurchaseOrdersApi = async (params = {}) => {
+  return fetchAllPages('/v1/purchase-orders/deleted', '/purchase-orders/deleted', params);
+};
+
+export const bulkDeletePurchaseOrdersApi = async (ids = [], reason = '') => {
+  const payload = { ids, ...(reason ? { reason } : {}) };
+  try {
+    return await api.post('/v1/purchase-orders/bulk-delete', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/purchase-orders/bulk-delete', payload);
+    }
+    throw err;
+  }
+};
+
+export const bulkPermanentDeletePurchaseOrdersApi = async (ids = []) => {
+  const payload = { ids };
+  try {
+    return await api.post('/v1/purchase-orders/deleted/bulk-permanent', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/purchase-orders/deleted/bulk-permanent', payload);
+    }
+    throw err;
+  }
+};
+
+export const restorePurchaseOrderApi = async (id, reason = '') => {
+  const enc = encodeURIComponent(id);
+  const payload = reason ? { reason } : {};
+  try {
+    return await api.post(`/v1/purchase-orders/${enc}/restore`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/purchase-orders/${enc}/restore`, payload);
+    }
+    throw err;
+  }
+};
+
+export const permanentDeletePurchaseOrderApi = async (id) => {
+  const enc = encodeURIComponent(id);
+  try {
+    return await api.delete(`/v1/purchase-orders/${enc}/permanent`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.delete(`/purchase-orders/${enc}/permanent`);
+    }
+    throw err;
+  }
+};
+
 export const modifyPurchaseOrderApi = async (id, payload = {}) => {
   try {
     return await api.patch(`/v1/purchase-orders/${id}`, payload);
@@ -1780,6 +2128,52 @@ export const updateSupportConversationStatusApi = async (conversationId, status)
   }
 };
 
+export const getMySupportUnreadApi = async () => {
+  try {
+    return await api.get('/v1/support-chat/my/unread');
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/support-chat/my/unread');
+    }
+    throw err;
+  }
+};
+
+export const getSupportUnreadSummaryApi = async () => {
+  try {
+    return await api.get('/v1/support-chat/unread-summary');
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/support-chat/unread-summary');
+    }
+    throw err;
+  }
+};
+
+export const sendSupportMessageToUserApi = async (userId, payload) => {
+  const enc = encodeURIComponent(userId);
+  try {
+    return await api.post(`/v1/support-chat/user/${enc}/messages`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/support-chat/user/${enc}/messages`, payload);
+    }
+    throw err;
+  }
+};
+
+export const transferSupportConversationApi = async (conversationId, payload) => {
+  const enc = encodeURIComponent(conversationId);
+  try {
+    return await api.post(`/v1/support-chat/${enc}/transfer`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/support-chat/${enc}/transfer`, payload);
+    }
+    throw err;
+  }
+};
+
 // Custom Fields APIs
 export const getCustomFieldsApi = async (params = {}) => {
   try {
@@ -1962,6 +2356,253 @@ export const uploadPublicFileApi = async (file, folder = 'documents') => {
   } catch (err) {
     if (err.response?.status === 404) {
       return await api.post('/upload/public', formData);
+    }
+    throw err;
+  }
+};
+
+// Workflow Stages APIs
+export const getWorkflowStagesApi = async (params = {}) => {
+  try {
+    return await api.get('/v1/workflow-stages', { params });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/workflow-stages', { params });
+    }
+    throw err;
+  }
+};
+
+export const createWorkflowStageApi = async (data) => {
+  try {
+    return await api.post('/v1/workflow-stages', data);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/workflow-stages', data);
+    }
+    throw err;
+  }
+};
+
+export const reorderWorkflowStagesApi = async (orderedIds = []) => {
+  const payload = { orderedIds };
+  try {
+    return await api.patch('/v1/workflow-stages/reorder', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch('/workflow-stages/reorder', payload);
+    }
+    throw err;
+  }
+};
+
+export const updateWorkflowStageApi = async (id, data) => {
+  const enc = encodeURIComponent(id);
+  try {
+    return await api.patch(`/v1/workflow-stages/${enc}`, data);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch(`/workflow-stages/${enc}`, data);
+    }
+    throw err;
+  }
+};
+
+export const deleteWorkflowStageApi = async (id) => {
+  const enc = encodeURIComponent(id);
+  try {
+    return await api.delete(`/v1/workflow-stages/${enc}`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.delete(`/workflow-stages/${enc}`);
+    }
+    throw err;
+  }
+};
+
+// Purchase Order Workflow APIs
+export const getWorkflowQueueApi = async (params = {}) => {
+  try {
+    return await api.get('/v1/purchase-orders/workflow/queue', { params });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/purchase-orders/workflow/queue', { params });
+    }
+    throw err;
+  }
+};
+
+export const getOrderWorkflowApi = async (id) => {
+  const enc = encodeURIComponent(id);
+  try {
+    return await api.get(`/v1/purchase-orders/${enc}/workflow`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get(`/purchase-orders/${enc}/workflow`);
+    }
+    throw err;
+  }
+};
+
+export const assignOrderWorkflowApi = async (id, payload) => {
+  const enc = encodeURIComponent(id);
+  try {
+    return await api.patch(`/v1/purchase-orders/${enc}/workflow/assign`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch(`/purchase-orders/${enc}/workflow/assign`, payload);
+    }
+    throw err;
+  }
+};
+
+export const advanceOrderWorkflowApi = async (id, payload = {}) => {
+  const enc = encodeURIComponent(id);
+  try {
+    return await api.post(`/v1/purchase-orders/${enc}/workflow/advance`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/purchase-orders/${enc}/workflow/advance`, payload);
+    }
+    throw err;
+  }
+};
+
+export const sendBackOrderWorkflowApi = async (id, payload) => {
+  const enc = encodeURIComponent(id);
+  try {
+    return await api.post(`/v1/purchase-orders/${enc}/workflow/send-back`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/purchase-orders/${enc}/workflow/send-back`, payload);
+    }
+    throw err;
+  }
+};
+
+// Internal Chat APIs
+export const getInternalChatContactsApi = async (params = {}) => {
+  try {
+    return await api.get('/v1/internal-chat/eligible-contacts', { params });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/internal-chat/eligible-contacts', { params });
+    }
+    throw err;
+  }
+};
+
+export const getInternalChatConversationsApi = async (params = {}) => {
+  try {
+    return await api.get('/v1/internal-chat/conversations', { params });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/internal-chat/conversations', { params });
+    }
+    throw err;
+  }
+};
+
+export const getInternalChatUnreadSummaryApi = async () => {
+  try {
+    return await api.get('/v1/internal-chat/unread-summary');
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/internal-chat/unread-summary');
+    }
+    throw err;
+  }
+};
+
+export const getInternalChatMessagesByUserApi = async (targetUserId, params = {}) => {
+  const enc = encodeURIComponent(targetUserId);
+  try {
+    return await api.get(`/v1/internal-chat/user/${enc}/messages`, { params });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get(`/internal-chat/user/${enc}/messages`, { params });
+    }
+    throw err;
+  }
+};
+
+export const sendInternalChatMessageToUserApi = async (targetUserId, payload) => {
+  const enc = encodeURIComponent(targetUserId);
+  try {
+    return await api.post(`/v1/internal-chat/user/${enc}/messages`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/internal-chat/user/${enc}/messages`, payload);
+    }
+    throw err;
+  }
+};
+
+export const getInternalChatMessagesByConversationApi = async (conversationId, params = {}) => {
+  const enc = encodeURIComponent(conversationId);
+  try {
+    return await api.get(`/v1/internal-chat/${enc}/messages`, { params });
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get(`/internal-chat/${enc}/messages`, { params });
+    }
+    throw err;
+  }
+};
+
+export const replyInternalChatConversationApi = async (conversationId, payload) => {
+  const enc = encodeURIComponent(conversationId);
+  try {
+    return await api.post(`/v1/internal-chat/${enc}/messages`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post(`/internal-chat/${enc}/messages`, payload);
+    }
+    throw err;
+  }
+};
+
+export const getInternalChatAccessRulesApi = async () => {
+  try {
+    return await api.get('/v1/internal-chat/access-rules');
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.get('/internal-chat/access-rules');
+    }
+    throw err;
+  }
+};
+
+export const createInternalChatAccessRuleApi = async (payload) => {
+  try {
+    return await api.post('/v1/internal-chat/access-rules', payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.post('/internal-chat/access-rules', payload);
+    }
+    throw err;
+  }
+};
+
+export const updateInternalChatAccessRuleApi = async (id, payload) => {
+  const enc = encodeURIComponent(id);
+  try {
+    return await api.patch(`/v1/internal-chat/access-rules/${enc}`, payload);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.patch(`/internal-chat/access-rules/${enc}`, payload);
+    }
+    throw err;
+  }
+};
+
+export const deleteInternalChatAccessRuleApi = async (id) => {
+  const enc = encodeURIComponent(id);
+  try {
+    return await api.delete(`/v1/internal-chat/access-rules/${enc}`);
+  } catch (err) {
+    if (err.response?.status === 404) {
+      return await api.delete(`/internal-chat/access-rules/${enc}`);
     }
     throw err;
   }

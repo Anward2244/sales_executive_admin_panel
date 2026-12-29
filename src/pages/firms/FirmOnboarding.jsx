@@ -572,7 +572,7 @@ const FirmOnboarding = () => {
     const pinVal = validatePincode(onboardFormData.pincode);
     if (!pinVal.isValid) return setOnboardFormError(pinVal.error);
 
-    const creditDaysNum = Number(onboardFormData.creditDays) || 30;
+    const creditDaysValue = String(onboardFormData.creditDays ?? '').trim() || '30';
     const creditLimitNum = Number(onboardFormData.creditLimit) || 0;
     const cashDiscountNum = Number(onboardFormData.cashDiscount) || 0;
 
@@ -589,9 +589,9 @@ const FirmOnboarding = () => {
       state: onboardFormData.state.trim(),
       pincode: onboardFormData.pincode.trim(),
       ...(onboardFormData.gstin.trim() ? { gstin: onboardFormData.gstin.trim().toUpperCase() } : {}),
-      creditDays: creditDaysNum,
+      creditDays: creditDaysValue,
       creditLimit: creditLimitNum,
-      requestedCreditDays: creditDaysNum,
+      requestedCreditDays: creditDaysValue,
       requestedCreditLimit: creditLimitNum,
       cashDiscount: cashDiscountNum
     };
@@ -687,7 +687,7 @@ const FirmOnboarding = () => {
       const approvedCreditUpdates =
         action === 'APPROVED'
           ? {
-              creditDays: Number(creditDays) || 0,
+              creditDays: String(creditDays ?? '').trim() || '0',
               creditLimit: Number(creditLimit) || 0,
               cashDiscount: Number(cashDiscount) || 0,
               isOverdue: Boolean(isOverdue),
@@ -2261,9 +2261,7 @@ const FirmOnboarding = () => {
                       Requested Credit Days
                     </label>
                     <input
-                      type="number"
-                      min="0"
-                      max="180"
+                      type="text"
                       placeholder="30"
                       value={onboardFormData.creditDays}
                       onChange={(e) =>
@@ -2444,8 +2442,7 @@ const FirmOnboarding = () => {
                           Approved Credit Days
                         </label>
                         <input
-                          type="number"
-                          min="0"
+                          type="text"
                           value={reviewModalState.creditDays}
                           onChange={(e) =>
                             setReviewModalState((prev) => ({ ...prev, creditDays: e.target.value }))

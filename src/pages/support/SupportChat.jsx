@@ -16,7 +16,9 @@ import {
   FiExternalLink,
   FiUser,
   FiLoader,
-  FiRotateCcw
+  FiRotateCcw,
+  FiCornerUpRight,
+  FiPlus
 } from 'react-icons/fi';
 import {
   getSupportConversationsApi,
@@ -24,12 +26,19 @@ import {
   sendSupportReplyApi,
   updateSupportConversationStatusApi,
   getMySupportChatApi,
-  sendMySupportMessageApi
+  sendMySupportMessageApi,
+  getMySupportUnreadApi,
+  getSupportUnreadSummaryApi,
+  sendSupportMessageToUserApi,
+  transferSupportConversationApi,
+  getUsersApi,
+  getRolesApi
 } from '@/api/axios';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import PageHeader from '@/components/ui/PageHeader';
 import SegmentedTabs from '@/components/ui/SegmentedTabs';
+import CustomDropdown from '@/components/ui/CustomDropdown';
 import { formatDateTimeDDMMYYYY } from '@/utils/dateUtils';
 import { getImageUrl } from '@/utils/imageUtils';
 
@@ -241,6 +250,11 @@ export default function SupportChat() {
     return role === 'admin' || hasPermission('MANAGE_SUPPORT_CHAT');
   }, [user?.role, hasPermission]);
 
+  const canTransferSupport = useMemo(() => {
+    const role = String(user?.role || '').toLowerCase();
+    return role === 'admin' || hasPermission('TRANSFER_SUPPORT_CHAT');
+  }, [user?.role, hasPermission]);
+
   const currentUserId = user?._id || user?.id || '';
 
   const [activeMode, setActiveMode] = useState(canManageSupport ? 'inbox' : 'my');
@@ -273,7 +287,99 @@ export default function SupportChat() {
   // Image preview modal
   const [previewImage, setPreviewImage] = useState(null);
 
+  // Unread summary & my unread
+  const [unreadSummary, setUnreadSummary] = useState(null);
+  const [myUnread, setMyUnread] = useState(null);
+
+  // Users & Roles for direct message & transfer
+  const [directoryUsers, setDirectoryUsers] = useState([]);
+  const [directoryRoles, setDirectoryRoles] = useState([]);
+
+  // Direct Message Modal (POST /support-chat/user/{userId}/messages)
+  const [directMsgModalOpen, setDirectMsgModalOpen] = useState(false);
+  const [directUserId, setDirectUserId] = useState('');
+  const [directText, setDirectText] = useState('');
+  const [directSending, setDirectSending] = useState(false);
+
+  // Transfer Modal (POST /support-chat/{conversationId}/transfer)
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [transferForm, setTransferForm] = useState({
+    targetUserId: '',
+    targetRole: 'BILLING_TEAM',
+    queryCategory: 'Billing & Invoice',
+    priority: 'MEDIUM',
+    reason: '',
+    internalNote: ''
+  });
+  const [transferring, setTransferring] = useState(false);
+
   const messagesEndRef = useRef(null);
+
+  const fetchUnreadSummary = useCallback(async () => {
+    if (!canManageSupport) return;
+    try {
+      const res = await getSupportUnreadSummaryApi();
+      setUnreadSummary(res?.data?.data || res?.data || null);
+    } catch {
+      // silent fallback
+    }
+  }, [canManageSupport]);
+
+  const fetchMyUnread = useCallback(async () => {
+    try {
+      const res = await getMySupportUnreadApi();
+      setMyUnread(res?.data?.data || res?.data || null);
+    } catch {
+      // silent fallback
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchUnreadSummary();
+    fetchMyUnread();
+    if (canManageSupport || canTransferSupport) {
+      Promise.all([
+        getUsersApi().catch(() => null),
+        getRolesApi().catch(() => null)
+      ]).then(([uRes, rRes]) => {
+        const uList = uRes?.data?.data || uRes?.data;
+        const rList = rRes?.data?.data || rRes?.data;
+        if (Array.isArray(uList)) setDirectoryUsers(uList);
+        if (Array.isArray(rList)) setDirectoryRoles(rList);
+      });
+    }
+  }, [fetchUnreadSummary, fetchMyUnread, canManageSupport, canTransferSupport]);
+
+  const userDropdownOptions = useMemo(
+    () =>
+      directoryUsers.map((u) => {
+        const uid = u._id || u.id;
+        return {
+          value: uid,
+          label: `${getDisplayName(u)}${u.role ? ` (${formatRoleLabel(u.role)})` : ''}`
+        };
+      }),
+    [directoryUsers]
+  );
+
+  const roleDropdownOptions = useMemo(() => {
+    const defaults = [
+      'ADMIN',
+      'PROCUREMENT_TEAM',
+      'ACCOUNTS_TEAM',
+      'BILLING_TEAM',
+      'CHENNAI_BILLING_TEAM',
+      'WAREHOUSE_TEAM',
+      'SALES_EXECUTIVE'
+    ];
+    const fromApi = directoryRoles
+      .map((r) => (typeof r === 'string' ? r : (r.name || r.key || r.code || '')))
+      .filter(Boolean);
+    return Array.from(new Set([...fromApi, ...defaults])).map((r) => ({
+      value: r,
+      label: formatRoleLabel(r)
+    }));
+  }, [directoryRoles]);
 
   useEffect(() => {
     if (!canManageSupport) {
@@ -561,6 +667,8 @@ export default function SupportChat() {
   };
 
   const handleRefresh = () => {
+    fetchUnreadSummary();
+    fetchMyUnread();
     if (activeMode === 'inbox') {
       fetchConversations();
       if (selectedConversationId) {
@@ -568,6 +676,85 @@ export default function SupportChat() {
       }
     } else {
       fetchMyChat();
+    }
+  };
+
+  const handleSendDirectMessage = async (e) => {
+    e.preventDefault();
+    if (!directUserId) {
+      toast.warning('Please select a user.');
+      return;
+    }
+    if (!directText.trim()) {
+      toast.warning('Please enter a message.');
+      return;
+    }
+    setDirectSending(true);
+    try {
+      const res = await sendSupportMessageToUserApi(directUserId, { text: directText.trim() });
+      const createdConvId =
+        res?.data?.data?.conversationId ||
+        res?.data?.data?.conversation?._id ||
+        res?.data?.conversationId;
+      toast.success('Direct message sent and user notified.');
+      setDirectMsgModalOpen(false);
+      setDirectUserId('');
+      setDirectText('');
+      await fetchConversations({ silent: true });
+      fetchUnreadSummary();
+      if (createdConvId) {
+        setActiveMode('inbox');
+        setSelectedConversationId(createdConvId);
+        fetchAdminMessages(createdConvId, { silent: true });
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to send direct message');
+    } finally {
+      setDirectSending(false);
+    }
+  };
+
+  const openTransferModal = () => {
+    setTransferForm({
+      targetUserId: '',
+      targetRole: 'BILLING_TEAM',
+      queryCategory: 'Billing & Invoice',
+      priority: 'MEDIUM',
+      reason: '',
+      internalNote: ''
+    });
+    setTransferModalOpen(true);
+  };
+
+  const handleTransferSubmit = async (e) => {
+    e.preventDefault();
+    if (!selectedConversationId) return;
+    if (!transferForm.targetRole && !transferForm.targetUserId) {
+      toast.warning('Select a target team role or agent.');
+      return;
+    }
+    setTransferring(true);
+    try {
+      const payload = {
+        ...(transferForm.targetUserId ? { targetUserId: transferForm.targetUserId } : {}),
+        ...(transferForm.targetRole ? { targetRole: transferForm.targetRole } : {}),
+        ...(transferForm.queryCategory ? { queryCategory: transferForm.queryCategory } : {}),
+        ...(transferForm.priority ? { priority: transferForm.priority } : {}),
+        ...(transferForm.reason.trim() ? { reason: transferForm.reason.trim() } : {}),
+        ...(transferForm.internalNote.trim() ? { internalNote: transferForm.internalNote.trim() } : {})
+      };
+      await transferSupportConversationApi(selectedConversationId, payload);
+      toast.success('Conversation transferred successfully.');
+      setTransferModalOpen(false);
+      await Promise.all([
+        fetchConversations({ silent: true }),
+        fetchAdminMessages(selectedConversationId, { silent: true })
+      ]);
+      fetchUnreadSummary();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to transfer conversation');
+    } finally {
+      setTransferring(false);
     }
   };
 
@@ -715,7 +902,8 @@ export default function SupportChat() {
                   {
                     id: 'my',
                     label: 'My Chat',
-                    icon: <FiUser className="w-3.5 h-3.5" />
+                    icon: <FiUser className="w-3.5 h-3.5" />,
+                    count: myUnread?.unreadCount > 0 ? myUnread.unreadCount : undefined
                   }
                 ]}
                 activeTab={activeMode}
@@ -724,6 +912,16 @@ export default function SupportChat() {
                   setMobileShowThread(false);
                 }}
               />
+            )}
+            {canManageSupport && (
+              <button
+                type="button"
+                onClick={() => setDirectMsgModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-colors cursor-pointer"
+              >
+                <FiPlus className="w-3.5 h-3.5" />
+                <span>New Message</span>
+              </button>
             )}
             <button
               type="button"
@@ -742,6 +940,35 @@ export default function SupportChat() {
           </div>
         }
       />
+
+      {activeMode === 'inbox' && canManageSupport && unreadSummary && (
+        <div className="grid grid-cols-3 gap-3">
+          <div className="p-3.5 rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700/80">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Unread Messages
+            </p>
+            <p className="text-xl font-black text-blue-600 dark:text-blue-400 mt-0.5 tabular-nums">
+              {unreadSummary.totalUnreadMessages ?? 0}
+            </p>
+          </div>
+          <div className="p-3.5 rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700/80">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Unread Threads
+            </p>
+            <p className="text-xl font-black text-amber-600 dark:text-amber-400 mt-0.5 tabular-nums">
+              {unreadSummary.unreadConversationsCount ?? 0}
+            </p>
+          </div>
+          <div className="p-3.5 rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700/80">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Open Threads
+            </p>
+            <p className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5 tabular-nums">
+              {unreadSummary.openConversationsCount ?? 0}
+            </p>
+          </div>
+        </div>
+      )}
 
       {activeMode === 'inbox' && canManageSupport ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/70 backdrop-blur-sm shadow-sm overflow-hidden min-h-[600px] h-[calc(100vh-220px)]">
@@ -902,29 +1129,42 @@ export default function SupportChat() {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleToggleStatus}
-                    disabled={updatingStatus}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer shrink-0 disabled:opacity-50 ${
-                      String(selectedConversation.status || '').toUpperCase() === 'RESOLVED'
-                        ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/20'
-                        : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
-                    }`}
-                  >
-                    {updatingStatus ? (
-                      <FiLoader className="w-3.5 h-3.5 animate-spin" />
-                    ) : String(selectedConversation.status || '').toUpperCase() === 'RESOLVED' ? (
-                      <FiRotateCcw className="w-3.5 h-3.5" />
-                    ) : (
-                      <FiCheckCircle className="w-3.5 h-3.5" />
+                  <div className="flex items-center gap-2 shrink-0">
+                    {canTransferSupport && (
+                      <button
+                        type="button"
+                        onClick={openTransferModal}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20 transition-colors cursor-pointer shrink-0"
+                        title="Transfer chat to another team or agent"
+                      >
+                        <FiCornerUpRight className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Transfer</span>
+                      </button>
                     )}
-                    <span className="hidden sm:inline">
-                      {String(selectedConversation.status || '').toUpperCase() === 'RESOLVED'
-                        ? 'Reopen'
-                        : 'Mark Resolved'}
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleStatus}
+                      disabled={updatingStatus}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer shrink-0 disabled:opacity-50 ${
+                        String(selectedConversation.status || '').toUpperCase() === 'RESOLVED'
+                          ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/20'
+                          : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
+                      }`}
+                    >
+                      {updatingStatus ? (
+                        <FiLoader className="w-3.5 h-3.5 animate-spin" />
+                      ) : String(selectedConversation.status || '').toUpperCase() === 'RESOLVED' ? (
+                        <FiRotateCcw className="w-3.5 h-3.5" />
+                      ) : (
+                        <FiCheckCircle className="w-3.5 h-3.5" />
+                      )}
+                      <span className="hidden sm:inline">
+                        {String(selectedConversation.status || '').toUpperCase() === 'RESOLVED'
+                          ? 'Reopen'
+                          : 'Mark Resolved'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Messages */}
@@ -1014,6 +1254,220 @@ export default function SupportChat() {
           </div>
 
           {renderComposer(false)}
+        </div>
+      )}
+
+      {/* Direct Message Modal (POST /support-chat/user/{userId}/messages) */}
+      {directMsgModalOpen && (
+        <div
+          className="fixed inset-0 z-[100] dark:bg-slate-950/55 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setDirectMsgModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg bg-white/40 dark:bg-slate-900/50 rounded-3xl border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-gradient-to-r from-blue-600 to-indigo-600 text-white flex items-center justify-between">
+              <h3 className="text-sm font-extrabold flex items-center gap-2">
+                <FiMessageSquare />
+                <span>Send Direct Message</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDirectMsgModalOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
+              >
+                <FiX className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSendDirectMessage} className="p-5 space-y-4 text-xs">
+              <div>
+                <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  Recipient User *
+                </label>
+                <CustomDropdown
+                  value={directUserId}
+                  onChange={setDirectUserId}
+                  options={userDropdownOptions}
+                  placeholder="Select approved user..."
+                  searchable
+                  containerClassName="w-full"
+                  className="w-full py-2.5 px-3 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  Message *
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  value={directText}
+                  onChange={(e) => setDirectText(e.target.value)}
+                  placeholder="Write your message to this user..."
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setDirectMsgModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/10 font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={directSending}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {directSending ? <FiLoader className="animate-spin" /> : <FiSend />}
+                  <span>Send Message</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Transfer Support Chat Modal (POST /support-chat/{conversationId}/transfer) */}
+      {transferModalOpen && (
+        <div
+          className="fixed inset-0 z-[100] dark:bg-slate-950/55 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setTransferModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg bg-white/40 dark:bg-slate-900/50 rounded-3xl border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-gradient-to-r from-indigo-600 to-violet-600 text-white flex items-center justify-between">
+              <h3 className="text-sm font-extrabold flex items-center gap-2">
+                <FiCornerUpRight />
+                <span>Transfer Support Chat</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setTransferModalOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
+              >
+                <FiX className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleTransferSubmit} className="p-5 space-y-3.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    Target Team Role
+                  </label>
+                  <CustomDropdown
+                    value={transferForm.targetRole}
+                    onChange={(val) => setTransferForm((p) => ({ ...p, targetRole: val }))}
+                    options={roleDropdownOptions}
+                    searchable
+                    containerClassName="w-full"
+                    className="w-full py-2.5 px-3 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    Named Agent (Optional)
+                  </label>
+                  <CustomDropdown
+                    value={transferForm.targetUserId}
+                    onChange={(val) => setTransferForm((p) => ({ ...p, targetUserId: val }))}
+                    options={[{ value: '', label: 'Team Queue (Unassigned)' }, ...userDropdownOptions]}
+                    searchable
+                    containerClassName="w-full"
+                    className="w-full py-2.5 px-3 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    Query Category
+                  </label>
+                  <CustomDropdown
+                    value={transferForm.queryCategory}
+                    onChange={(val) => setTransferForm((p) => ({ ...p, queryCategory: val }))}
+                    options={[
+                      { value: 'Billing & Invoice', label: 'Billing & Invoice' },
+                      { value: 'Order Issue', label: 'Order Issue' },
+                      { value: 'Account & Credit', label: 'Account & Credit' },
+                      { value: 'Product / Pricing', label: 'Product / Pricing' },
+                      { value: 'Dispatch & Logistics', label: 'Dispatch & Logistics' },
+                      { value: 'Technical Support', label: 'Technical Support' },
+                      { value: 'General', label: 'General' }
+                    ]}
+                    containerClassName="w-full"
+                    className="w-full py-2.5 px-3 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    Priority
+                  </label>
+                  <CustomDropdown
+                    value={transferForm.priority}
+                    onChange={(val) => setTransferForm((p) => ({ ...p, priority: val }))}
+                    options={[
+                      { value: 'LOW', label: 'Low' },
+                      { value: 'MEDIUM', label: 'Medium' },
+                      { value: 'HIGH', label: 'High' },
+                      { value: 'URGENT', label: 'Urgent' }
+                    ]}
+                    containerClassName="w-full"
+                    className="w-full py-2.5 px-3 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  Transfer Reason
+                </label>
+                <textarea
+                  rows={2}
+                  value={transferForm.reason}
+                  onChange={(e) => setTransferForm((p) => ({ ...p, reason: e.target.value }))}
+                  placeholder="Customer asking for revised GST invoice copy..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  Private Internal Note (Team Only)
+                </label>
+                <textarea
+                  rows={2}
+                  value={transferForm.internalNote}
+                  onChange={(e) => setTransferForm((p) => ({ ...p, internalNote: e.target.value }))}
+                  placeholder="Private handoff note visible only to the target team..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-amber-50/50 dark:bg-amber-500/5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setTransferModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/10 font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={transferring}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {transferring ? <FiLoader className="animate-spin" /> : <FiCornerUpRight />}
+                  <span>Transfer Chat</span>
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

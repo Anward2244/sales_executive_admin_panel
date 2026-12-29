@@ -836,12 +836,12 @@ const FirmAdminOnboarding = () => {
         const digits = formatPhone(val);
         return digits ? `+91${digits}` : undefined;
       };
-      const parsedCreditDays =
+      const creditDaysValue =
         onboardFormData.creditDays === '' ||
         onboardFormData.creditDays === null ||
         onboardFormData.creditDays === undefined
-          ? 30
-          : Number(onboardFormData.creditDays);
+          ? '30'
+          : String(onboardFormData.creditDays).trim() || '30';
 
       const payload = {
         companyId: onboardFormData.companyId,
@@ -860,7 +860,7 @@ const FirmAdminOnboarding = () => {
         alternatePhone: onboardFormData.alternatePhone ? toApiPhone(onboardFormData.alternatePhone) : undefined,
         email: onboardFormData.email.trim().toLowerCase(),
         website: onboardFormData.website.trim() || undefined,
-        creditDays: Number.isFinite(parsedCreditDays) ? parsedCreditDays : 30,
+        creditDays: creditDaysValue,
         creditLimit: Number(onboardFormData.creditLimit) || 0,
         cashDiscount: Number(onboardFormData.cashDiscount) || 0,
         panNumber: onboardFormData.panNumber.trim().toUpperCase() || undefined,
@@ -2416,12 +2416,10 @@ const FirmAdminOnboarding = () => {
                         Credit Days
                       </label>
                       <input
-                        type="number"
-                        min={0}
-                        max={180}
+                        type="text"
                         placeholder="30"
                         value={onboardFormData.creditDays}
-                        onChange={(e) => setOnboardFormData((prev) => ({ ...prev, creditDays: Number(e.target.value) }))}
+                        onChange={(e) => setOnboardFormData((prev) => ({ ...prev, creditDays: e.target.value }))}
                         className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100/70 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/30"
                       />
                     </div>

@@ -27,6 +27,7 @@ import {
   createFirmApi,
   updateFirmApi,
   deleteFirmApi,
+  bulkDeleteFirmsApi,
   getCompaniesApi,
   getFirmBulkTemplateApi,
   bulkReviewFirmsApi
@@ -1226,6 +1227,21 @@ const Firms = () => {
     setTimeout(() => setSuccessToast(''), 4000);
   };
 
+  const executeBulkSoftDeleteFirms = async () => {
+    if (selectedFirmIds.length === 0) return;
+    const ok = await confirm(`Move ${selectedFirmIds.length} selected firm(s) to Deleted Firms?`);
+    if (!ok) return;
+    try {
+      const res = await bulkDeleteFirmsApi(selectedFirmIds, 'Bulk moved to Deleted Firms by Admin');
+      toast.success(res?.data?.message || `${selectedFirmIds.length} firm(s) moved to Deleted Firms.`);
+      setFirms((prev) => prev.filter((f) => !selectedFirmIds.includes(f._id)));
+      setSelectedFirmIds([]);
+      fetchFirms?.(true);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete selected firms.');
+    }
+  };
+
   const handleBulkExportFirms = () => {
     const selectedFirmsList = firms.filter((f) => selectedFirmIds.includes(f._id));
     if (selectedFirmsList.length === 0) return;
@@ -1403,7 +1419,7 @@ const Firms = () => {
       const payload = {
         firmIds: selectedFirmIds,
         approvalStatus: status,
-        creditDays: Number(bulkReviewForm.creditDays) || 0,
+        creditDays: String(bulkReviewForm.creditDays ?? '').trim() || '0',
         creditLimit: Number(bulkReviewForm.creditLimit) || 0,
         cashDiscount: Number(bulkReviewForm.cashDiscount) || 0
       };
@@ -1511,6 +1527,18 @@ const Firms = () => {
                   )}
                   <FiChevronDown className={`text-xs transition-transform duration-200 ${isBulkMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
+
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/trash?tab=firms')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 ml-2 rounded-xl text-xs font-bold bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/25 transition-all cursor-pointer whitespace-nowrap"
+                    title="View Deleted Firms in Trash"
+                  >
+                    <FiTrash2 className="text-xs" />
+                    <span>Deleted Firms</span>
+                  </button>
+                )}
 
                 {isBulkMenuOpen && (
                   <div className="absolute left-0 mt-2 w-56 rounded-2xl bg-white/40 dark:bg-slate-900/25 backdrop-blur-md border border-slate-200/90 dark:border-white/10 shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
@@ -3790,6 +3818,18 @@ const Firms = () => {
                   }
                 ]
               : []),
+            ...(isAdmin
+              ? [
+                  {
+                    id: 'bulk-soft-delete',
+                    label: 'Move to Deleted',
+                    icon: FiTrash2,
+                    variant: 'danger',
+                    disabled: selectedFirmIds.length === 0,
+                    onClick: executeBulkSoftDeleteFirms
+                  }
+                ]
+              : []),
             {
               id: 'export',
               label: 'Export Excel',
@@ -3958,8 +3998,7 @@ const Firms = () => {
                       Credit Days
                     </label>
                     <input
-                      type="number"
-                      min="0"
+                      type="text"
                       value={bulkReviewForm.creditDays}
                       onChange={(e) =>
                         setBulkReviewForm((prev) => ({ ...prev, creditDays: e.target.value }))

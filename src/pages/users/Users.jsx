@@ -3,9 +3,12 @@ import * as XLSX from 'xlsx';
 import {
   getUsersApi,
   getUserByIdApi,
+  getUserActivityApi,
   createUserApi,
   updateUserStatusApi,
   updateUserApi,
+  deleteUserApi,
+  bulkDeleteUsersApi,
   setUserPasswordApi,
   updateUserBillingAssignmentApi,
   getPermissionsCatalogApi,
@@ -14,6 +17,7 @@ import {
   forceLogoutAllUsersApi
 } from '@/api/axios';
 import UserPermissionsEditor from '@/components/users/UserPermissionsEditor';
+import TeamAssignmentModal from '@/components/users/TeamAssignmentModal';
 import {
   FiPlus, FiCheck, FiLoader, FiAlertCircle,
   FiSearch, FiUser, FiUserPlus, FiRefreshCcw, FiX,
@@ -21,7 +25,7 @@ import {
   FiMail, FiEye, FiEyeOff, FiExternalLink, FiHash, FiBriefcase,
   FiLayers, FiUserCheck, FiUserX, FiShield, FiDownload, FiCheckCircle, FiXCircle,
   FiEdit2, FiEdit3, FiPower, FiMapPin, FiChevronLeft, FiChevronRight, FiImage, FiTag, FiUsers, FiLogOut,
-  FiSmartphone, FiBell, FiBellOff, FiFilter, FiKey
+  FiSmartphone, FiBell, FiBellOff, FiFilter, FiKey, FiActivity, FiTrash2
 } from 'react-icons/fi';
 import { useOutletContext, useNavigate, useSearchParams, useParams } from 'react-router-dom';
 import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '@/utils/dateUtils';
@@ -673,12 +677,16 @@ const UsersList = () => {
   const [formError, setFormError] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [teamAssignModalOpen, setTeamAssignModalOpen] = useState(false);
 
   // Right-side User Details & Edit Drawer State
   const [drawerUser, setDrawerUser] = useState(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isDrawerClosing, setIsDrawerClosing] = useState(false);
-  const [drawerTab, setDrawerTab] = useState('overview'); // 'overview' | 'edit' | 'permissions'
+  const [drawerTab, setDrawerTab] = useState('overview'); // 'overview' | 'edit' | 'permissions' | 'activity'
+  const [userActivity, setUserActivity] = useState(null);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [activityError, setActivityError] = useState('');
   const [permissionsCatalog, setPermissionsCatalog] = useState({ permissions: [], roleDefaults: {} });
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [drawerLoading, setDrawerLoading] = useState(false);
@@ -750,6 +758,8 @@ const UsersList = () => {
     setDrawerTab(targetTab);
     setIsDrawerOpen(true);
     setDrawerSaveError('');
+    setUserActivity(null);
+    setActivityError('');
 
     const normalizeIdList = (arr) =>
       Array.isArray(arr) ? arr.map((x) => (typeof x === 'object' ? (x?._id || x?.id) : x)).filter(Boolean) : [];
@@ -820,6 +830,8 @@ const UsersList = () => {
       setIsDrawerClosing(false);
       setDrawerUser(null);
       setDrawerSaveError('');
+      setUserActivity(null);
+      setActivityError('');
       if (urlUserId) {
         navigate('/users', { replace: true });
       }
@@ -853,6 +865,29 @@ const UsersList = () => {
         });
     }
   }, [urlUserId, users, loading]);
+
+  // Fetch user order activity (GET /users/{id}/activity)
+  const fetchUserActivity = useCallback(async (userId) => {
+    if (!userId) return;
+    setActivityLoading(true);
+    setActivityError('');
+    try {
+      const res = await getUserActivityApi(userId);
+      const data = res.data?.data || res.data || null;
+      setUserActivity(data);
+    } catch (err) {
+      console.error('Failed to fetch user activity:', err);
+      setActivityError(err.response?.data?.message || 'Failed to load user order activity.');
+    } finally {
+      setActivityLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isDrawerOpen && drawerTab === 'activity' && drawerUser?._id) {
+      fetchUserActivity(drawerUser._id);
+    }
+  }, [isDrawerOpen, drawerTab, drawerUser?._id, fetchUserActivity]);
 
   // Stepper navigation among sortedUsers
   const selectedUserIndex = useMemo(() => {
@@ -913,6 +948,30 @@ const UsersList = () => {
     } catch (err) {
       console.error('Status toggle error:', err);
       toast.error(err.response?.data?.message || `Failed to ${actionText} user.`);
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  // Drawer delete user
+  const handleDeleteDrawerUser = async () => {
+    if (!drawerUser) return;
+    const targetId = drawerUser._id;
+    const label = getUserFullName(drawerUser) || drawerUser.email || targetId;
+    const isConfirmed = await confirm(
+      `Permanently delete user "${label}"? This action cannot be undone.`
+    );
+    if (!isConfirmed) return;
+
+    setActionLoadingId(targetId);
+    try {
+      const res = await deleteUserApi(targetId);
+      toast.success(res?.data?.message || `User "${label}" deleted successfully.`);
+      setUsers((prev) => prev.filter((u) => u._id !== targetId));
+      handleCloseDrawer();
+    } catch (err) {
+      console.error('Delete user error:', err);
+      toast.error(err.response?.data?.message || 'Failed to delete user.');
     } finally {
       setActionLoadingId(null);
     }
@@ -1454,6 +1513,22 @@ const UsersList = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isExportModalOpen]);
 
+  const executeBulkSoftDeleteUsers = async () => {
+    const ids = Array.from(selectedUserIds);
+    if (ids.length === 0) return;
+    const ok = await confirm(`Move ${ids.length} selected user(s) to Deleted Users?`);
+    if (!ok) return;
+    try {
+      const res = await bulkDeleteUsersApi(ids, 'Inactive accounts archived by Admin');
+      toast.success(res?.data?.message || `${ids.length} user(s) moved to Deleted Users.`);
+      setUsers((prev) => prev.filter((u) => !selectedUserIds.has(u._id)));
+      setSelectedUserIds(new Set());
+      fetchUsers?.();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete selected users.');
+    }
+  };
+
   const handleBulkExport = () => {
     if (!isAdmin) return;
     if (exportTargetUsers.length === 0) {
@@ -1646,6 +1721,27 @@ const UsersList = () => {
             {/* Desktop-only Billing Assignment & Add User buttons */}
             {canManageUsers && (
               <div className="hidden lg:flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setTeamAssignModalOpen(true)}
+                  disabled={users.length === 0}
+                  className="flex items-center gap-2 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-indigo-600/20 cursor-pointer shrink-0 disabled:opacity-50"
+                  title="Universal Team Assignment"
+                >
+                  <FiUsers className="text-xs" />
+                  <span>Team Assign</span>
+                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/trash?tab=users')}
+                    className="flex items-center gap-1.5 px-3 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-xl text-xs font-bold border border-rose-500/25 transition-all cursor-pointer shrink-0 whitespace-nowrap"
+                    title="View Deleted Users in Trash"
+                  >
+                    <FiTrash2 className="text-xs" />
+                    <span>Deleted</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleOpenBillingAssignmentModal(users[0] || null)}
@@ -2796,6 +2892,19 @@ const UsersList = () => {
                               <FiPower size={12} />
                               <span className="hidden sm:inline">{drawerUser.isActive !== false ? 'Deactivate' : 'Activate'}</span>
                             </button>
+
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                disabled={actionLoadingId === drawerUser._id}
+                                onClick={handleDeleteDrawerUser}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer shadow-sm bg-rose-700 hover:bg-rose-800 text-white border-rose-300/60 disabled:opacity-50"
+                                title="Delete User"
+                              >
+                                <FiTrash2 size={12} />
+                                <span className="hidden sm:inline">Delete</span>
+                              </button>
+                            )}
                           </>
                         )}
 
@@ -2862,6 +2971,21 @@ const UsersList = () => {
                             <span>Permissions</span>
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDrawerTab('activity');
+                            setDrawerSaveError('');
+                          }}
+                          className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                            drawerTab === 'activity'
+                              ? 'bg-white text-blue-700 shadow-xs'
+                              : 'text-white/80 hover:text-white hover:bg-white/10'
+                          }`}
+                        >
+                          <FiActivity className="text-[11px]" />
+                          <span>Activity</span>
+                        </button>
                       </div>
 
                       {/* User Stepper Navigation */}
@@ -2902,7 +3026,216 @@ const UsersList = () => {
                       </div>
                     )}
 
-                    {drawerTab === 'permissions' ? (
+                    {drawerTab === 'activity' ? (
+                      <div className="space-y-5">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-2">
+                            <FiActivity className="text-blue-500" />
+                            <span>Order Activity</span>
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => fetchUserActivity(drawerUser?._id)}
+                            disabled={activityLoading}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors disabled:opacity-50 cursor-pointer"
+                          >
+                            <FiRefreshCcw className={`w-3 h-3 ${activityLoading ? 'animate-spin' : ''}`} />
+                            <span>Refresh</span>
+                          </button>
+                        </div>
+
+                        {activityLoading && !userActivity ? (
+                          <div className="flex flex-col items-center justify-center py-12 gap-3 text-slate-500 dark:text-slate-400">
+                            <FiLoader className="w-6 h-6 animate-spin text-blue-500" />
+                            <p className="text-xs font-medium">Loading order activity...</p>
+                          </div>
+                        ) : activityError ? (
+                          <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2">
+                              <FiAlertCircle className="w-4 h-4 shrink-0" />
+                              <span>{activityError}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => fetchUserActivity(drawerUser?._id)}
+                              className="px-2.5 py-1 rounded-lg bg-red-500/15 hover:bg-red-500/25 font-semibold transition-colors cursor-pointer shrink-0"
+                            >
+                              Retry
+                            </button>
+                          </div>
+                        ) : (() => {
+                          const summary = userActivity?.summary || {};
+                          const member = Array.isArray(userActivity?.members) ? userActivity.members[0] : null;
+                          const recentActions = Array.isArray(userActivity?.recentActions) ? userActivity.recentActions : [];
+                          const formatINR = (amt) =>
+                            new Intl.NumberFormat('en-IN', {
+                              style: 'currency',
+                              currency: 'INR',
+                              maximumFractionDigits: 0
+                            }).format(Number(amt) || 0);
+
+                          const getActionBadgeClass = (action) => {
+                            switch (String(action || '').toUpperCase()) {
+                              case 'APPROVED':
+                                return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20';
+                              case 'REJECTED':
+                              case 'CANCELLED':
+                                return 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20';
+                              case 'BILLED':
+                              case 'INVOICE_UPLOADED':
+                                return 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20';
+                              case 'DISPATCHED':
+                                return 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20';
+                              case 'MODIFIED':
+                                return 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20';
+                              default:
+                                return 'bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-500/20';
+                            }
+                          };
+
+                          const statItems = [
+                            { label: 'Total Actions', value: summary.totalActions ?? 0, color: 'text-slate-900 dark:text-white' },
+                            { label: 'Approved', value: summary.totalApproved ?? 0, color: 'text-emerald-600 dark:text-emerald-400' },
+                            { label: 'Rejected', value: summary.totalRejected ?? 0, color: 'text-red-600 dark:text-red-400' },
+                            { label: 'Billed', value: summary.totalBilled ?? 0, color: 'text-blue-600 dark:text-blue-400' },
+                            { label: 'Invoices', value: summary.totalInvoiceUploaded ?? 0, color: 'text-indigo-600 dark:text-indigo-400' },
+                            { label: 'Dispatched', value: summary.totalDispatched ?? 0, color: 'text-purple-600 dark:text-purple-400' },
+                            { label: 'Modified', value: summary.totalModified ?? 0, color: 'text-amber-600 dark:text-amber-400' },
+                            { label: 'Cancelled', value: summary.totalCancelled ?? 0, color: 'text-rose-600 dark:text-rose-400' },
+                            { label: 'Billing Notes', value: summary.totalBillingNotes ?? 0, color: 'text-cyan-600 dark:text-cyan-400' }
+                          ];
+
+                          return (
+                            <>
+                              {/* Summary Stats Grid */}
+                              <div className="grid grid-cols-3 gap-2.5">
+                                {statItems.map((item) => (
+                                  <div
+                                    key={item.label}
+                                    className="bg-slate-50/80 dark:bg-white/[0.03] p-3 rounded-xl border border-slate-200/80 dark:border-white/10"
+                                  >
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                      {item.label}
+                                    </p>
+                                    <p className={`text-lg font-bold mt-0.5 tabular-nums ${item.color}`}>
+                                      {item.value}
+                                    </p>
+                                  </div>
+                                ))}
+                              </div>
+
+                              {/* Monetary & Timing Highlights */}
+                              {member && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-xl p-3.5">
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                                      Total Approved Amount
+                                    </p>
+                                    <p className="text-base font-extrabold text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                                      {formatINR(member.totalApprovedAmount)}
+                                    </p>
+                                  </div>
+                                  <div className="bg-blue-500/5 border border-blue-500/20 rounded-xl p-3.5">
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                                      Total Billed Amount
+                                    </p>
+                                    <p className="text-base font-extrabold text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                                      {formatINR(member.totalBilledAmount)}
+                                    </p>
+                                  </div>
+                                  {member.lastActionAt && (
+                                    <div className="sm:col-span-2 flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50/80 dark:bg-white/[0.03] px-3 py-2 rounded-xl border border-slate-200/80 dark:border-white/10">
+                                      <FiClock className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                                      <span>Last order action:</span>
+                                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                                        {formatDateTimeDDMMYYYY(member.lastActionAt)}
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Recent Actions Timeline */}
+                              <div className="space-y-3">
+                                <h4 className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                                  Recent Actions ({recentActions.length})
+                                </h4>
+                                {recentActions.length === 0 ? (
+                                  <div className="bg-slate-50/80 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 rounded-2xl p-6 text-center">
+                                    <FiActivity className="w-6 h-6 mx-auto mb-2 text-slate-400" />
+                                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">No recent order actions</p>
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                      Actions performed by this user on purchase orders will appear here.
+                                    </p>
+                                  </div>
+                                ) : (
+                                  <div className="space-y-2.5">
+                                    {recentActions.map((act) => {
+                                      const order = act.order || {};
+                                      const orderLabel = order.displayOrderNumber || order.poNumber || 'Order';
+                                      return (
+                                        <div
+                                          key={act._id}
+                                          className="bg-slate-50/80 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 rounded-2xl p-4 space-y-2"
+                                        >
+                                          <div className="flex items-start justify-between gap-2 flex-wrap">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                              <span
+                                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${getActionBadgeClass(act.action)}`}
+                                              >
+                                                {String(act.action || '').replace(/_/g, ' ')}
+                                              </span>
+                                              {act.previousStatus && act.newStatus && (
+                                                <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                                                  {act.previousStatus} → {act.newStatus}
+                                                </span>
+                                              )}
+                                            </div>
+                                            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium tabular-nums">
+                                              {act.timestamp ? formatDateTimeDDMMYYYY(act.timestamp) : '-'}
+                                            </span>
+                                          </div>
+
+                                          {order.poId ? (
+                                            <div className="flex items-center justify-between gap-2">
+                                              <button
+                                                type="button"
+                                                onClick={() => navigate(`/purchase-orders?orderId=${encodeURIComponent(order.poId)}`)}
+                                                className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                              >
+                                                <span>{orderLabel}</span>
+                                                <FiExternalLink className="w-3 h-3" />
+                                              </button>
+                                              {order.totalAmount !== undefined && (
+                                                <span className="text-xs font-bold text-slate-800 dark:text-slate-100 tabular-nums">
+                                                  {formatINR(order.totalAmount)}
+                                                </span>
+                                              )}
+                                            </div>
+                                          ) : null}
+
+                                          {(order.firmName || order.companyName) && (
+                                            <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                                              {[order.firmName, order.companyName].filter(Boolean).join(' • ')}
+                                            </p>
+                                          )}
+
+                                          {act.reason && (
+                                            <p className="text-[11px] text-slate-500 dark:text-slate-400 bg-white/60 dark:bg-black/20 rounded-lg px-2.5 py-1.5 border border-slate-200/60 dark:border-white/5">
+                                              {act.reason}
+                                            </p>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            </>
+                          );
+                        })()}
+                      </div>
+                    ) : drawerTab === 'permissions' ? (
                       <UserPermissionsEditor
                         user={drawerUser}
                         catalog={permissionsCatalog}
@@ -3534,6 +3867,14 @@ const UsersList = () => {
               },
               ...(isAdmin
                 ? [
+                    {
+                      id: 'bulk-soft-delete',
+                      label: 'Move to Deleted',
+                      icon: FiTrash2,
+                      variant: 'danger',
+                      disabled: selectedUserIds.size === 0,
+                      onClick: executeBulkSoftDeleteUsers
+                    },
                     {
                       id: 'export',
                       label: 'Export Excel',
@@ -4273,6 +4614,13 @@ const UsersList = () => {
             </div>,
             document.body
           )}
+        <TeamAssignmentModal
+          isOpen={teamAssignModalOpen}
+          onClose={() => setTeamAssignModalOpen(false)}
+          users={users}
+          initialUserId={drawerUser?._id || users[0]?._id || ''}
+          onSaved={() => fetchUsers()}
+        />
       </div>
     );
 };

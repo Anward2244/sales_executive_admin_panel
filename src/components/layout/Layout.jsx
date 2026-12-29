@@ -8,7 +8,7 @@ import {
   FiLogOut, FiMenu, FiX, FiUser,
   FiBell, FiBellOff, FiChevronDown, FiChevronRight,
   FiMessageSquare, FiPackage, FiUserPlus, FiClock, FiAlertTriangle, FiFileText,
-  FiCheckCircle, FiVolume2, FiShield, FiArrowUp, FiSettings, FiSun, FiMoon
+  FiCheckCircle, FiVolume2, FiShield, FiArrowUp, FiSettings, FiSun, FiMoon, FiExternalLink
 } from 'react-icons/fi';
 import { getAccessibleMenus } from '@/config/menus';
 import HeaderSearch from './HeaderSearch';
@@ -1975,9 +1975,19 @@ const Layout = () => {
             ? 'bg-transparent border-white/10 shadow-lg shadow-black/50'
             : 'bg-white/40 border-slate-200/80 shadow-xs shadow-slate-900/5'
           }`}>
-          <div className={`w-full mx-auto flex flex-col md:flex-row justify-between items-center text-xs font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'
+          <div className={`w-full mx-auto flex flex-col md:flex-row justify-between items-center gap-2 text-xs font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'
             }`}>
             <p>© {new Date().getFullYear()} Whatnot Sales Workspace. All rights reserved.</p>
+            <a
+              href="http://213.210.36.19:5001/api/docs/#/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`inline-flex items-center gap-1.5 transition-colors hover:underline ${isDark ? 'text-slate-400 hover:text-blue-400' : 'text-slate-500 hover:text-blue-600'
+                }`}
+            >
+              <span>API Docs</span>
+              <FiExternalLink className="w-3.5 h-3.5" />
+            </a>
           </div>
         </footer>
       </div>

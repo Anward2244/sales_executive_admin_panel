@@ -24,7 +24,10 @@ const Brands = lazy(() => import('@/pages/brands/Brands'));
 const BrandRoutings = lazy(() => import('@/pages/brandRoutings/BrandRoutings'));
 const PurchaseOrders = lazy(() => import('@/pages/orders/PurchaseOrders'));
 const BillingQueue = lazy(() => import('@/pages/orders/BillingQueue'));
+const WorkflowPipeline = lazy(() => import('@/pages/orders/WorkflowPipeline'));
 const Reports = lazy(() => import('@/pages/common/Reports'));
+const TeamActivity = lazy(() => import('@/pages/common/TeamActivity'));
+const Trash = lazy(() => import('@/pages/common/Trash'));
 const Users = lazy(() => import('@/pages/users/Users'));
 const UserPermissions = lazy(() => import('@/pages/users/UserPermissions'));
 const Roles = lazy(() => import('@/pages/users/Roles'));
@@ -33,6 +36,7 @@ const Settings = lazy(() => import('@/pages/settings/Settings'));
 const Maintenance = lazy(() => import('@/pages/settings/Maintenance'));
 const CustomFields = lazy(() => import('@/pages/settings/CustomFields'));
 const SupportChat = lazy(() => import('@/pages/support/SupportChat'));
+const InternalChat = lazy(() => import('@/pages/support/InternalChat'));
 
 function App() {
   return (
@@ -66,6 +70,7 @@ function App() {
                         <Route path="/notifications" element={<Notifications />} />
                         <Route path="/notifications/emails" element={<EmailNotifications />} />
                         <Route path="/support-chat" element={<SupportChat />} />
+                        <Route path="/internal-chat" element={<InternalChat />} />
                         <Route path="/emails" element={<Navigate to="/notifications/emails" replace />} />
                         <Route path="/emails/logs" element={<Navigate to="/notifications/emails" replace />} />
                         <Route path="/emails/recipients" element={<Navigate to="/notifications/emails" replace />} />
@@ -79,11 +84,15 @@ function App() {
                         <Route path="/brand-routing" element={<Navigate to="/brand-routings" replace />} />
                         <Route path="/purchase-orders" element={<PurchaseOrders />} />
                         <Route path="/purchase-orders/billing" element={<BillingQueue />} />
+                        <Route path="/purchase-orders/workflow" element={<WorkflowPipeline />} />
+                        <Route path="/workflow-stages" element={<Navigate to="/purchase-orders/workflow" replace />} />
                         <Route path="/purchase-orders/billing-queue" element={<Navigate to="/purchase-orders/billing" replace />} />
                         <Route path="/billing-queue" element={<Navigate to="/purchase-orders/billing" replace />} />
                         <Route path="/purchaseOrders" element={<Navigate to="/purchase-orders" replace />} />
                         <Route path="/orders" element={<Navigate to="/purchase-orders" replace />} />
                         <Route path="/reports" element={<Reports />} />
+                        <Route path="/reports/team-activity" element={<TeamActivity />} />
+                        <Route path="/trash" element={<Trash />} />
                         <Route path="/users" element={<Users />} />
                         <Route path="/users/roles" element={<Roles />} />
                         <Route path="/users/permissions" element={<UserPermissions />} />
