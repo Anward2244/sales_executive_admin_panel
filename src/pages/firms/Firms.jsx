@@ -1528,18 +1528,6 @@ const Firms = () => {
                   <FiChevronDown className={`text-xs transition-transform duration-200 ${isBulkMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
 
-                {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => navigate('/trash?tab=firms')}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 ml-2 rounded-xl text-xs font-bold bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/25 transition-all cursor-pointer whitespace-nowrap"
-                    title="View Deleted Firms in Trash"
-                  >
-                    <FiTrash2 className="text-xs" />
-                    <span>Deleted Firms</span>
-                  </button>
-                )}
-
                 {isBulkMenuOpen && (
                   <div className="absolute left-0 mt-2 w-56 rounded-2xl bg-white/40 dark:bg-slate-900/25 backdrop-blur-md border border-slate-200/90 dark:border-white/10 shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
                     <button

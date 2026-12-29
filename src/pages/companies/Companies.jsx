@@ -562,17 +562,6 @@ const Companies = () => {
               <FiPlus className="text-base" />
               <span>Add Company</span>
             </button>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => navigate('/trash?tab=companies')}
-                className="flex items-center gap-1.5 px-3.5 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-bold rounded-full border border-rose-500/25 transition-all cursor-pointer whitespace-nowrap"
-                title="View Deleted Companies in Trash"
-              >
-                <FiTrash2 className="text-xs" />
-                <span>Deleted</span>
-              </button>
-            )}
           </div>
         )}
 

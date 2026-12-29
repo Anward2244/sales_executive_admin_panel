@@ -1731,17 +1731,6 @@ const UsersList = () => {
                   <FiUsers className="text-xs" />
                   <span>Team Assign</span>
                 </button>
-                {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => navigate('/trash?tab=users')}
-                    className="flex items-center gap-1.5 px-3 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-xl text-xs font-bold border border-rose-500/25 transition-all cursor-pointer shrink-0 whitespace-nowrap"
-                    title="View Deleted Users in Trash"
-                  >
-                    <FiTrash2 className="text-xs" />
-                    <span>Deleted</span>
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => handleOpenBillingAssignmentModal(users[0] || null)}

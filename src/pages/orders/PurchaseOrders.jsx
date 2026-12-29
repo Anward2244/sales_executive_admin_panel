@@ -1664,18 +1664,6 @@ const PurchaseOrders = () => {
             >
               <FiRefreshCcw className={`text-sm ${refreshing ? 'animate-spin text-blue-600' : ''}`} />
             </button>
-
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => navigate('/trash?tab=orders')}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-bold rounded-xl border border-rose-500/25 transition-all shadow-xs cursor-pointer shrink-0 whitespace-nowrap"
-                title="View Deleted POs in Trash"
-              >
-                <FiTrash2 className="text-xs" />
-                <span className="hidden sm:inline">Deleted POs</span>
-              </button>
-            )}
           </div>
         }
       />
